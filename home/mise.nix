@@ -17,6 +17,8 @@
         python = "3.13.15";
         go = "1.26";
         rust = "1.97";
+        # mise's registry has no plain gcc; clang (conda backend) is the prebuilt C compiler.
+        clang = "23";
       };
       # Auto-activate a project's uv-created .venv on cd.
       settings.python.uv_venv_auto = true;
