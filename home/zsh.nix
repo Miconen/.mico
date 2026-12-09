@@ -5,6 +5,21 @@
   repoPath,
   ...
 }:
+let
+  # Set by coding agents in the shells they spawn (Claude Code sets both).
+  agentEnvVars = [
+    "CLAUDECODE"
+    "AI_AGENT"
+    "GEMINI_CLI"
+  ];
+
+  # Shadow real commands; agents expect the stock behaviour and output.
+  humanAliases = {
+    # `--icons=always` needs the `=`; with a space, `always` is read as a path.
+    ls = "eza -lh --group-directories-first --icons=always";
+    cd = "z";
+  };
+in
 {
   programs.zsh = {
     enable = true;
@@ -51,14 +66,11 @@
     ];
 
     shellAliases = {
-      # File system
-      # `--icons=always` needs the `=`; with a space, `always` is read as a path.
-      ls = "eza -lh --group-directories-first --icons=always";
+      # File system (ls and cd are in humanAliases)
       lsa = "ls -a";
       lt = "eza --tree --level=2 --long --icons=always --git";
       lta = "lt -a";
       ff = "fzf --preview 'bat --style=numbers --color=always {}'";
-      cd = "z";
 
       # Configs
       zshconf = "nvim ${repoPath}/home/zsh.nix";
@@ -112,6 +124,22 @@
     };
 
     initContent = lib.mkMerge [
+      # Other modules use this to skip setup meant only for a human at the keyboard.
+      (lib.mkOrder 400 ''
+        _mico_agent_shell() {
+          [[ -n "${lib.concatMapStrings (v: "\${${v}-}") agentEnvVars}" ]]
+        }
+      '')
+
+      # Same slot as home-manager's shellAliases.
+      (lib.mkOrder 1100 ''
+        if ! _mico_agent_shell; then
+          ${lib.concatStringsSep "\n  " (
+            lib.mapAttrsToList (k: v: "alias -- ${k}=${lib.escapeShellArg v}") humanAliases
+          )}
+        fi
+      '')
+
       (lib.mkOrder 500 ''
         # Auto-start zellij. ZELLIJ_SKIP=1 gives a bare shell.
         if [[ -o interactive && -z "$ZELLIJ" && -z "$ZELLIJ_SKIP" && -z "$SSH_CONNECTION" && "$TERM" != "dumb" ]]; then

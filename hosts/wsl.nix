@@ -106,8 +106,9 @@ in
 
     (lib.mkOrder 1000 ''
       alias clip='pbcopy'
-      alias paste='pbpaste'
       alias open='xdg-open'
+      # Shadows coreutils paste.
+      _mico_agent_shell || alias paste='pbpaste'
     '')
   ];
 }
