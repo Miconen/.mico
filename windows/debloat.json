@@ -1,0 +1,73 @@
+{
+  "Version": "1.0",
+  "Settings": [
+    {
+      "Name": "CreateRestorePoint",
+      "Value": true
+    },
+    {
+      "Name": "RemoveApps",
+      "Value": true
+    },
+    {
+      "Name": "Apps",
+      "Value": "Microsoft.WindowsAlarms,Microsoft.Windows.DevHome,Microsoft.WindowsFeedbackHub,Microsoft.MicrosoftOfficeHub,Clipchamp.Clipchamp,MSTeams,Microsoft.Todos,Microsoft.BingNews,Microsoft.PowerAutomateDesktop,MicrosoftCorporationII.QuickAssist,Microsoft.MicrosoftSolitaireCollection,Microsoft.WindowsSoundRecorder,Microsoft.MicrosoftStickyNotes,Microsoft.BingWeather,Microsoft.OneDrive,Microsoft.OutlookForWindows"
+    },
+    {
+      "Name": "DisableRecall",
+      "Value": true
+    },
+    {
+      "Name": "DisableAISvcAutoStart",
+      "Value": true
+    },
+    {
+      "Name": "ShowKnownFileExt",
+      "Value": true
+    },
+    {
+      "Name": "DisableCopilot",
+      "Value": true
+    },
+    {
+      "Name": "DisableWidgets",
+      "Value": true
+    },
+    {
+      "Name": "DisableBing",
+      "Value": true
+    },
+    {
+      "Name": "DisableLockscreenTips",
+      "Value": true
+    },
+    {
+      "Name": "DisableEdgeAds",
+      "Value": true
+    },
+    {
+      "Name": "DisableTelemetry",
+      "Value": true
+    },
+    {
+      "Name": "DisableSuggestions",
+      "Value": true
+    },
+    {
+      "Name": "DisableStoreSearchSuggestions",
+      "Value": true
+    },
+    {
+      "Name": "HideGallery",
+      "Value": true
+    },
+    {
+      "Name": "HideOnedrive",
+      "Value": true
+    },
+    {
+      "Name": "DisableSettings365Ads",
+      "Value": true
+    }
+  ]
+}

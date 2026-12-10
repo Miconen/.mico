@@ -111,16 +111,20 @@ const EXE_GLYPHS = [
 const exeGlyph = exe => EXE_GLYPHS.find(([re]) => re.test(exe ?? ''))?.[1] ?? '\u{F2D0}';
 const shortTitle = t => (t && t.length > 24 ? `${t.slice(0, 23)}\u2026` : t ?? '');
 
+// komorebi's titles only refresh on its own events; mico-stats watches the
+// focused one.
+const liveTitle = w => (hw.fg && hw.fg.hwnd === w.hwnd ? hw.fg.title : w.title);
+
 function windowButton(w, { focused = false, minimized = false } = {}) {
   return el(
     'button',
     {
       className: ['win', focused && 'focused', minimized && 'min'].filter(Boolean).join(' '),
-      title: `${w.title ?? ''}${minimized ? '  (minimized: click to restore)' : ''}`,
+      title: `${liveTitle(w) ?? ''}${minimized ? '  (minimized: click to restore)' : ''}`,
       onclick: () => zebar.shellExec(`${MICO_BIN}/mediakey.exe`, `activate ${w.hwnd}`),
     },
     el('span', { className: 'glyph', textContent: exeGlyph(w.exe) }),
-    focused ? el('span', { className: 'wtitle', textContent: shortTitle(w.title) }) : null,
+    focused ? el('span', { className: 'wtitle', textContent: shortTitle(liveTitle(w)) }) : null,
   );
 }
 
@@ -286,9 +290,11 @@ function renderTray(systray) {
 
 let hw = {};
 
+// Full stats every 3 s; between them, {"fg"} alone when the focused window's
+// title changes (merged in, so the rest stays).
 function onStats(line) {
   try {
-    hw = JSON.parse(line);
+    hw = { ...hw, ...JSON.parse(line) };
   } catch {
     return;
   }

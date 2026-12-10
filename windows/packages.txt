@@ -23,6 +23,8 @@ Spotify.Spotify
 # Catppuccin for Spotify: windows/spotify/
 Spicetify.Spicetify
 shinchiro.mpv
+# Explorer thumbnails for flv, mkv, webm, ... (registered by mico windows)
+Xanashi.Icaros
 # pictures
 jurplel.qView
 # hold Caps and drag to move windows: windows/altsnap

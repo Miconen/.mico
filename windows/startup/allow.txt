@@ -5,6 +5,7 @@
 # file name in a Startup folder. * matches anything. Case doesn't matter.
 
 # mico and the desktop
+mico-signin
 mico-mediakey
 Zebar
 Flow.Launcher

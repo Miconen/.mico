@@ -64,6 +64,29 @@ foreach ($r in $rows) {
     }
 }
 
+# --- app registrations ---------------------------------------------------------
+# Each app gets a "Default apps" page in Settings listing all its types here
+# (mpv's own registration has no pictures; nvim has none). Settings is the one
+# place Windows 11 still lets defaults be set reliably: `m defaults` opens it.
+foreach ($app in ($rows | Where-Object { $_.ProgId -notlike 'Firefox*' } | Group-Object App)) {
+    $name = "$($app.Name) (mico)"
+    $cap = "HKCU:\Software\mico\apps\$($app.Name)\Capabilities"
+    $want = @{}
+    foreach ($r in $app.Group) { foreach ($e in $r.Exts) { $want[$e] = $r.ProgId } }
+    $have = Get-ItemProperty "$cap\FileAssociations" -ErrorAction SilentlyContinue
+    $same = $have -and ($want.Keys | Where-Object { $have.$_ -ne $want[$_] }).Count -eq 0
+    if ($same) {
+        Skip "$name registered"
+        continue
+    }
+    Ok "registering $name ($($want.Count) types)"
+    New-Item "$cap\FileAssociations" -Force | Out-Null
+    Set-ItemProperty $cap -Name ApplicationName -Value $name
+    Set-ItemProperty $cap -Name ApplicationDescription -Value "$($app.Name), set up by mico"
+    foreach ($e in $want.Keys) { Set-ItemProperty "$cap\FileAssociations" -Name $e -Value $want[$e] }
+    Set-ItemProperty 'HKCU:\Software\RegisteredApplications' -Name $name -Value "Software\mico\apps\$($app.Name)\Capabilities"
+}
+
 # --- the XML --------------------------------------------------------------------
 $lines = foreach ($r in $rows) {
     foreach ($e in $r.Exts) {

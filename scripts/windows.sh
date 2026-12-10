@@ -363,6 +363,7 @@ install_file "$WIN/mpv/mpv.conf" "$MPV_DIR/mpv.conf"
 install_file "$WIN/mpv/script-opts/uosc.conf" "$MPV_DIR/script-opts/uosc.conf"
 install_file "$WIN/mpv/script-opts/autoload.conf" "$MPV_DIR/script-opts/autoload.conf"
 install_file "$WIN/mpv/input.conf" "$MPV_DIR/input.conf"
+install_file "$WIN/mpv/scripts/mico-window-size.lua" "$MPV_DIR/scripts/mico-window-size.lua"
 
 # Scripts: uosc (interface) pinned to a release, re-fetched when the pin moves;
 # thumbfast and autoload are single files, fetched once.
@@ -383,7 +384,13 @@ fi
 # mpv-image-viewer: pictures in mpv (zoom, pan, rotate). No releases, so a
 # pinned commit; its scripts and their default options, our keys and profile.
 MPVI_COMMIT=3761e4e4d84e2047d63d861719dc1d6cbebeac20
-if [[ "$(cat "$MPV_DIR/scripts/mpvi/.mico-version" 2>/dev/null)" == "$MPVI_COMMIT" ]]; then
+# Without its freeze_window.lua: it sets the window size to whatever the
+# window is, fullscreen included, so leaving fullscreen kept the screen size.
+# mpv's own auto-window-resize=no ([mpvi] in mpv.conf) does that job.
+# And animated GIF/WebP count as pictures (it only knows single frames), so
+# they loop in image mode instead of playing once and moving on.
+MPVI_MARK="$MPVI_COMMIT no-freeze_window gif"
+if [[ "$(cat "$MPV_DIR/scripts/mpvi/.mico-version" 2>/dev/null)" == "$MPVI_MARK" ]]; then
   skip "mpv-image-viewer ${MPVI_COMMIT:0:7}"
 else
   ok "mpv-image-viewer ${MPVI_COMMIT:0:7}"
@@ -395,7 +402,11 @@ else
     mkdir -p "$MPV_DIR/scripts" "$MPV_DIR/script-opts"
     cp -r "$mpvi_tmp"/mpv-image-viewer-*/scripts/mpvi "$MPV_DIR/scripts/mpvi"
     cp -r "$mpvi_tmp"/mpv-image-viewer-*/script-opts/mpvi "$MPV_DIR/script-opts/mpvi"
-    printf '%s\n' "$MPVI_COMMIT" >"$MPV_DIR/scripts/mpvi/.mico-version"
+    sed -i "s/^load('freeze_window'/-- &/" "$MPV_DIR/scripts/mpvi/main.lua"
+    sed -i 's/(framecount == 0 or framecount == 1)/(framecount == 0 or framecount == 1 or path:lower():match("%.gif$") or path:lower():match("%.webp$"))/' \
+      "$MPV_DIR/scripts/mpvi/detect_image.lua"
+    grep -q '%.gif\$' "$MPV_DIR/scripts/mpvi/detect_image.lua" || warn "mpv-image-viewer: GIF patch didn't apply"
+    printf '%s\n' "$MPVI_MARK" >"$MPV_DIR/scripts/mpvi/.mico-version"
     rm -rf "$mpvi_tmp"
   fi
 fi
@@ -437,9 +448,10 @@ while IFS=$'\t' read -r -u 3 key name type value; do
   fi
   reg_changed=1
   ok "$name = $value"
-  if [[ $key == HKLM* ]]; then
-    # Machine-wide: one UAC prompt for this value.
-    ok "  (machine-wide: approve the admin prompt; takes effect after a reboot)"
+  # Machine-wide values and per-user policies (only admins may write those,
+  # even your own): one UAC prompt for this value.
+  if [[ $key == HKLM* || $key == *\\Policies\\* ]]; then
+    ok "  (needs admin: approve the prompt)"
     run "$PS" -NoProfile -Command "Start-Process reg.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'add \"$key\" /v \"$name\" /t $type /d $value /f'" </dev/null
   else
     run "$REG" add "$key" "${vflag[@]}" /t "$type" /d "$value" /f >/dev/null
@@ -462,7 +474,38 @@ else
     -Opener "$REPO/scripts/open-in-nvim" </dev/null) | tr -d '\r'
 fi
 
+step "Video thumbnails (Icaros)"
+
+# Explorer can't thumbnail flv, mkv, webm and friends itself. Icaros can once
+# its thumbnail provider is registered (admin, once); its default types are
+# fine. The 32-bit one covers 32-bit programs' file dialogs.
+icaros="C:\\Program Files\\Icaros"
+if [[ ! -d "/mnt/c/Program Files/Icaros" ]]; then
+  warn "Icaros not installed (Xanashi.Icaros in packages.txt)"
+elif "$REG" query 'HKCR\.flv\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}' >/dev/null 2>&1; then
+  skip "Icaros thumbnails registered"
+else
+  ok "registering Icaros thumbnails (approve the admin prompt)"
+  run "$PS" -NoProfile -Command "Start-Process cmd.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '/d','/c','regsvr32 /s \"$icaros\\64-bit\\IcarosThumbnailProvider.dll\" & %SystemRoot%\\SysWOW64\\regsvr32 /s \"$icaros\\32-bit\\IcarosThumbnailProvider.dll\"'" </dev/null
+fi
+
 step "Startup programs (windows/startup/allow.txt)"
+
+signin_dst="$WIN_LOCAL/mico/bin/mico-signin.ps1"
+signin_src="$(sed "s|__WSL_DISTRO__|${WSL_DISTRO_NAME:-archlinux}|g" "$WIN/startup/signin.ps1")"
+if [[ -f $signin_dst ]] && [[ "$(cat "$signin_dst")" == "$signin_src" ]]; then
+  skip "mico-signin.ps1 up to date"
+else
+  ok "mico-signin.ps1 (re-tile, terminal on u at sign-in)"
+  ((DRY)) || { mkdir -p "$(dirname "$signin_dst")"; printf '%s\n' "$signin_src" >"$signin_dst"; }
+fi
+signin_cmd="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$LOCALAPPDATA_W\\mico\\bin\\mico-signin.ps1\""
+if [[ "$("$REG" query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v mico-signin 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ    //p')" == "$signin_cmd" ]]; then
+  skip "mico-signin at sign-in"
+else
+  ok "registering mico-signin at sign-in"
+  run "$REG" add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v mico-signin /t REG_SZ /d "$signin_cmd" /f >/dev/null
+fi
 
 if ((DRY)); then
   skip "would apply windows/startup/allow.txt"

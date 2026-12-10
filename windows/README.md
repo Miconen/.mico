@@ -211,6 +211,12 @@ A different key: pass it as the argument (`mediakey.exe f13`) in the
 Desktop icons are hidden (`registry.tsv`); `m desktop-icons` toggles them
 instantly.
 
+## Sign-in
+
+`startup/signin.ps1` (Run key `mico-signin`) waits for komorebi, re-tiles
+the apps that started before it, and opens Windows Terminal (Arch, so WSL
+is running) on workspace u.
+
 ## Monitors
 
 komorebi pins its monitor numbers to the displays (`display_index_preferences`,
@@ -222,13 +228,13 @@ lists the right ones.
 
 ## Default apps
 
-`defaults/defaults.tsv`: videos and music in mpv, pictures in qView,
-web and PDF in Firefox, text and code in nvim. Windows won't let tools set
-defaults directly, so it uses Windows Pro's "default associations" policy:
-`mico windows` writes `C:\ProgramData\mico\default-associations.xml` and
-points the policy at it (one admin prompt). Windows applies it at every
-sign-in, so the first time takes a sign-out, and a default changed in
-Settings lasts only until the next sign-in. Change the file instead.
+`defaults/defaults.tsv`: videos, music and pictures in mpv, web and PDF in
+Firefox, text and code in nvim. Windows 11 doesn't let tools set defaults,
+so `mico windows` registers "mpv (mico)" and "nvim (mico)" with all their
+types, and **Win, `defaults`** lists any type that's wrong and opens that
+app's page in Settings > Default apps to fix it (once per fresh install).
+It also writes Windows Pro's "default associations" policy, which older
+Windows versions apply at sign-in; 26H2 ignored it here.
 
 Text files open in a new Windows Terminal window running nvim in the file's
 folder (`scripts/open-in-nvim`, via WSL). Explorer, mpv, qView and
@@ -246,7 +252,7 @@ removes. `m shortcut C:\path\app.exe "Name"` skips the dialog.
 (admin prompt) to pick ads, nags and preinstalled apps to remove. Not
 declared here on purpose: it's maintained, so it keeps up with what new
 Windows versions add. Run it again after big Windows updates;
-`m debloat -RunSavedSettings` repeats your last choices.
+`m debloat saved` loads `debloat.json`, everything picked on this PC so far (Win11Debloat's own settings format).
 
 ## By hand
 

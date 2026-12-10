@@ -13,7 +13,8 @@
 //! Anything unavailable is null, never an error: the bar just hides it.
 //!
 //!   mico-stats                      the JSON
-//!   mico-stats --watch              the JSON every 3 s, for the status bar:
+//!   mico-stats --watch              the JSON every 3 s (plus {"fg"} lines when
+//!                                   the focused window's title changes), for the status bar:
 //!                                   one launch instead of one per update
 //!                                   (each launch flashes the busy cursor)
 //!   mico-stats mouse                HID++ conversation, for debugging
@@ -86,13 +87,45 @@ fn watch() {
         }
     });
     let mut out = std::io::stdout().lock();
+    // Every 250 ms: the focused window's title, printed alone when it changes
+    // (a browser switching tabs changes it, and komorebi doesn't announce
+    // that). Every 3 s: everything.
+    let mut last_fg = Value::Null;
+    let mut tick = 0u32;
     loop {
-        let gpu = GPU.lock().unwrap().clone();
-        if writeln!(out, "{}", stats(gpu)).and_then(|_| out.flush()).is_err() {
-            // nvidia-smi is a child with our stdout's lifetime; take it down too.
-            std::process::exit(0);
+        let fg = foreground();
+        let line = if tick % 12 == 0 {
+            let mut all = stats(GPU.lock().unwrap().clone());
+            all["fg"] = fg.clone();
+            Some(all)
+        } else if fg != last_fg {
+            Some(json!({ "fg": fg }))
+        } else {
+            None
+        };
+        last_fg = fg;
+        if let Some(line) = line {
+            if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
+                // nvidia-smi is a child with our stdout's lifetime; take it down too.
+                std::process::exit(0);
+            }
         }
-        thread::sleep(Duration::from_secs(3));
+        tick = tick.wrapping_add(1);
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// {"hwnd", "title"} of the focused window.
+fn foreground() -> Value {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW};
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() {
+            return Value::Null;
+        }
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(h, &mut buf) as usize;
+        json!({ "hwnd": h.0 as isize, "title": String::from_utf16_lossy(&buf[..n]) })
     }
 }
 
