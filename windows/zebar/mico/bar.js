@@ -10,6 +10,7 @@
 // Paths with __MICO_BIN__ are filled in by `mico windows` at install time.
 
 import * as zebar from './zebar.js';
+import { watchPlayers } from './players.js';
 
 const MICO_BIN = '__MICO_BIN__';
 const KOMOREBIC = 'C:/Program Files/komorebi/bin/komorebic.exe';
@@ -149,11 +150,15 @@ function renderWindows(k) {
 
 // ---- media ------------------------------------------------------------------
 
+// What's playing comes from watchPlayers (fast); the buttons still go through
+// Zebar's media provider, which can control a session by id.
+let players = null;
+
 function renderMedia(media) {
   const box = $('media');
-  const sessions = media?.allSessions ?? [];
+  const sessions = players?.allSessions ?? [];
   const s =
-    sessions.find(x => x.isPlaying) ?? media?.currentSession ?? sessions[0];
+    sessions.find(x => x.isPlaying) ?? players?.currentSession ?? sessions[0];
   if (!s) return box.replaceChildren();
   const opt = { sessionId: s.sessionId };
   const label = mediaLabel(s);
@@ -162,13 +167,13 @@ function renderMedia(media) {
     el(
       'div',
       { className: `media ${s.isPlaying ? '' : 'paused'}` },
-      el('button', { className: 'ctl', textContent: ICON.prev, onclick: () => media.previous(opt) }),
+      el('button', { className: 'ctl', textContent: ICON.prev, onclick: () => media?.previous(opt) }),
       el('button', {
         className: 'ctl',
         textContent: s.isPlaying ? ICON.pause : ICON.play,
-        onclick: () => media.togglePlayPause(opt),
+        onclick: () => media?.togglePlayPause(opt),
       }),
-      el('button', { className: 'ctl', textContent: ICON.next, onclick: () => media.next(opt) }),
+      el('button', { className: 'ctl', textContent: ICON.next, onclick: () => media?.next(opt) }),
       el('button', {
         className: 'title',
         title: `${label.full}\nClick: all players (same as holding the media button)`,
@@ -368,5 +373,9 @@ $('clock').onclick = () => zebar.startWidgetPreset('friends-map', 'default');
 
 providers.onOutput(render);
 render();
+watchPlayers(zebar, MICO_BIN, m => {
+  players = m;
+  render();
+});
 pollStats();
 setInterval(pollStats, STATS_EVERY_MS);

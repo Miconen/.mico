@@ -60,14 +60,15 @@ f13 + shift + back      : komorebic toggle-pause
 win + tab               : komorebic cycle-workspace next
 win + shift + tab       : komorebic cycle-workspace previous
 
-# Workspaces on y u i o p (1-5)
-f13 + y                 : komorebic focus-workspace 0
-f13 + u                 : komorebic focus-workspace 1
-f13 + i                 : komorebic focus-workspace 2
-f13 + o                 : komorebic focus-workspace 3
-f13 + p                 : komorebic focus-workspace 4
-f13 + shift + y         : komorebic move-to-workspace 0
-f13 + shift + u         : komorebic move-to-workspace 1
-f13 + shift + i         : komorebic move-to-workspace 2
-f13 + shift + o         : komorebic move-to-workspace 3
-f13 + shift + p         : komorebic move-to-workspace 4
+# Workspaces on y u i o p (1-5), always on the main monitor (komorebi
+# monitor 0), whichever monitor has focus. The side monitors have one each.
+f13 + y                 : komorebic focus-monitor-workspace 0 0
+f13 + u                 : komorebic focus-monitor-workspace 0 1
+f13 + i                 : komorebic focus-monitor-workspace 0 2
+f13 + o                 : komorebic focus-monitor-workspace 0 3
+f13 + p                 : komorebic focus-monitor-workspace 0 4
+f13 + shift + y         : komorebic move-to-monitor-workspace 0 0
+f13 + shift + u         : komorebic move-to-monitor-workspace 0 1
+f13 + shift + i         : komorebic move-to-monitor-workspace 0 2
+f13 + shift + o         : komorebic move-to-monitor-workspace 0 3
+f13 + shift + p         : komorebic move-to-monitor-workspace 0 4

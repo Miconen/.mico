@@ -609,11 +609,20 @@ fn control(action: &str, id: &str, title: &str) -> Result<()> {
             .map(|t| t.to_string_lossy())
             .unwrap_or_default()
     };
-    let target = sessions
-        .iter()
-        .find(|(sid, s)| sid == id && title_of(s) == title)
-        .or_else(|| sessions.iter().find(|(sid, _)| sid == id));
-    let Some((_, s)) = target else {
+    // No id (`mediakey control next` by hand): the playing session, else the
+    // first one Windows lists.
+    let target = if id.is_empty() {
+        sessions
+            .iter()
+            .find(|(_, s)| status(s) == Status::Playing)
+            .or_else(|| sessions.first())
+    } else {
+        sessions
+            .iter()
+            .find(|(sid, s)| sid == id && title_of(s) == title)
+            .or_else(|| sessions.iter().find(|(sid, _)| sid == id))
+    };
+    let Some((id, s)) = target else {
         log(&format!("control {action}: no session {id}"));
         return Ok(());
     };

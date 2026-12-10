@@ -1,12 +1,49 @@
-/* Desktop clock on the wallpaper's moon (main monitor): the base colour reads
-   as a cut-out. The widget sits below every window (zOrder bottom_most). */
+/* Desktop panel around the wallpaper's moon (main monitor, 2560x1440): the
+   clock cut into the moon in the base colour, weather now on the left and the
+   next days on the right in the moon's purples. Sits below every window.
+   The widget spans x 280-2280, y 340-1240; the moon's centre is at (1000, 380)
+   in here, radius about 410, so its bottom edge is at y 790. Now playing sits
+   centred below it. */
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { position: relative; font-family: "Maple Mono NF", "Segoe UI", monospace; font-variant-numeric: tabular-nums; }
+
 .moon {
-  height: 100%;
+  position: absolute; left: 700px; top: 20px; width: 600px; height: 240px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   color: var(--bg);
-  font-family: "Maple Mono NF", "Segoe UI", monospace;
-  font-variant-numeric: tabular-nums;
 }
 .time { font-size: 128px; font-weight: 700; line-height: 1; letter-spacing: -4px; }
 .date { font-size: 28px; font-weight: 600; opacity: 0.85; margin-top: 6px; }
+
+/* Side blocks: vertically centred on the moon, hugging its edges. */
+.side {
+  position: absolute; top: 380px; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: 10px;
+  color: var(--accent);
+}
+.side.left { right: calc(2000px - 540px); text-align: right; align-items: flex-end; }
+.side.right { left: 1460px; }
+.head { font-size: 15px; font-weight: 600; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.big { font-size: 64px; font-weight: 700; line-height: 1; }
+.cond { font-size: 22px; font-weight: 600; display: flex; gap: 12px; align-items: baseline; }
+.small { font-size: 17px; color: #b4befe; white-space: pre; }
+.day { display: grid; grid-template-columns: 4ch 2.5ch 9ch; gap: 14px; font-size: 22px; font-weight: 600; align-items: baseline; }
+.day .lo { color: #b4befe; font-weight: 400; }
+
+/* Now playing under the moon; the equalizer bounces only while playing. */
+.playing {
+  position: absolute; left: 0; right: 0; top: 830px;
+  display: flex; justify-content: center; align-items: center; gap: 14px;
+  color: var(--accent); font-size: 22px; font-weight: 600;
+}
+.playing .song { max-width: 1100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playing .artist { color: #b4befe; font-weight: 400; }
+.eq { display: flex; align-items: flex-end; gap: 3px; height: 18px; }
+.eq i { width: 4px; height: 4px; border-radius: 2px; background: var(--accent); }
+.playing.on .eq i { animation: eq 0.9s ease-in-out infinite alternate; }
+.playing.on .eq i:nth-child(2) { animation-duration: 0.7s; animation-delay: -0.2s; }
+.playing.on .eq i:nth-child(3) { animation-duration: 1.1s; animation-delay: -0.5s; }
+.playing.on .eq i:nth-child(4) { animation-duration: 0.8s; animation-delay: -0.3s; }
+@keyframes eq { from { height: 4px; } to { height: 18px; } }
+.playing:not(.on) { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .playing.on .eq i { animation: none; height: 12px; } }

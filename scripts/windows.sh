@@ -649,10 +649,15 @@ else
     rm -rf "$zb_tmp"
   fi
 
+  # Where the desktop weather is for, "lat lon"; kept out of the public repo
+  # (git-ignored file) and never shown on screen.
+  MOON_COORDS="$(head -1 "$WIN/place.local" 2>/dev/null | tr -cd '0-9. -')"
+
   zb_changed=0
   for f in "$WIN/zebar/mico"/*; do
     dst="$ZEBAR_DIR/mico/$(basename "$f")"
-    rendered="$(sed -e "s|__MICO_BIN__|$MICO_BIN_FWD|g" -e "s|__WSL_DISTRO__|${WSL_DISTRO_NAME:-archlinux}|g" "$f")"
+    rendered="$(sed -e "s|__MICO_BIN__|$MICO_BIN_FWD|g" -e "s|__WSL_DISTRO__|${WSL_DISTRO_NAME:-archlinux}|g" \
+      -e "s|__MOON_COORDS__|$MOON_COORDS|g" "$f")"
     if [[ -f $dst ]] && [[ "$(cat "$dst")" == "$rendered" ]]; then
       continue
     fi
