@@ -27,7 +27,10 @@ if [[ ! -s $file ]] || ! grep -qv '^#' "$file"; then
   exit 0
 fi
 here="$(date +%z)"
-mins() { local z="$1"; echo $(((${z:0:1}1) * (10#${z:1:2} * 60 + 10#${z:3:2}))); }
+mins() {
+  local z="$1"
+  echo $(((${z:0:1}1) * (10#${z:1:2} * 60 + 10#${z:3:2})))
+}
 grep -v '^#' "$file" | while IFS=$'\t' read -r name city zone _; do
   [[ -n $name ]] || continue
   off="$(TZ="$zone" date +%z)"

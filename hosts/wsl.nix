@@ -74,7 +74,9 @@ in
 {
   # WSL host. Needs `[boot] systemd=true` in /etc/wsl.conf (see README).
 
-  # wsl2-ssh-agent bridges to the Windows agent; keychain would fight it.
+  # No SSH agent: the keys have no passphrase, so ssh reads them directly.
+  # (wsl2-ssh-agent bridged to the Windows agent; dropped 2026-12.) With a
+  # passphrase-protected key, enable keychain here instead.
   programs.keychain.enable = false;
 
   programs.git.settings.credential.helper =
@@ -90,13 +92,6 @@ in
   home.sessionVariables.BROWSER = "xdg-open";
 
   programs.zsh.initContent = lib.mkMerge [
-    (lib.mkOrder 550 ''
-      # wsl2-ssh-agent comes from the AUR, not nix.
-      if [[ -o interactive && -x /usr/sbin/wsl2-ssh-agent ]]; then
-        eval "$(/usr/sbin/wsl2-ssh-agent)"
-      fi
-    '')
-
     (lib.mkOrder 900 ''
       # Chrome's CDP port is reached via a Windows portproxy on the WSL gateway (see README).
       if [[ -o interactive ]]; then
