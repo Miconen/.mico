@@ -58,7 +58,11 @@ komorebi/            komorebi.json, whkdrc  -> %USERPROFILE%\.config\
 mediakey/            the media button (Rust, cross-compiled from WSL)
 mpv/                 mpv.conf (thewiki.moe base + Catppuccin), uosc theme; mpv replaced VLC
                      scripts fetched by mico windows: uosc (pinned), thumbfast, autoload
-registry.tsv         Windows settings as registry values (dark mode, accent, Caps -> F13)
+registry.tsv         Windows settings as registry values (dark mode, accent, Caps -> F13,
+                     Explorer, no mouse acceleration, key repeat, no call ducking)
+defaults/            default apps per file type (see Default apps below)
+altsnap/             Caps + drag moves windows (AltSnap keys we set)
+startup/             allow.txt: what may start at sign-in; everything else is switched off
 firefox/             policies.json: Tridactyl (Shift+Insert toggles it per tab)
 terminal/            Windows Terminal: Catppuccin Mocha scheme + theme, font
 spotify/             Spicetify: Catppuccin Mocha, auto re-apply after Spotify updates
@@ -207,11 +211,44 @@ A different key: pass it as the argument (`mediakey.exe f13`) in the
 Desktop icons are hidden (`registry.tsv`); `m desktop-icons` toggles them
 instantly.
 
+## Monitors
+
+komorebi pins its monitor numbers to the displays (`display_index_preferences`,
+by device ID): 0 the main one (workspaces y u i o p), 1 the right one,
+2 the left one. Discord opens on the right, Firefox (every new window) on the
+left, Spotify on `p`; each only where it first opens, so moving it later
+sticks. On another PC the IDs won't match; `komorebic monitor-information`
+lists the right ones.
+
+## Default apps
+
+`defaults/defaults.tsv`: videos and music in mpv, pictures in qView,
+web and PDF in Firefox, text and code in nvim. Windows won't let tools set
+defaults directly, so it uses Windows Pro's "default associations" policy:
+`mico windows` writes `C:\ProgramData\mico\default-associations.xml` and
+points the policy at it (one admin prompt). Windows applies it at every
+sign-in, so the first time takes a sign-out, and a default changed in
+Settings lasts only until the next sign-in. Change the file instead.
+
+Text files open in a new Windows Terminal window running nvim in the file's
+folder (`scripts/open-in-nvim`, via WSL). Explorer, mpv, qView and
+Photos windows always float in komorebi; hold Caps and drag any window to
+move it, Caps + right-drag resizes (AltSnap, `altsnap/AltSnap.ini`). mpv's
+next/previous and autoload skip a folder's pictures.
+
+**Adding a program to search:** Win, `shortcut`, pick its .exe. It goes in
+your Start menu folder (Flow and Windows search both read it), named after
+the program, and that folder opens with it selected: F2 renames, Delete
+removes. `m shortcut C:\path\app.exe "Name"` skips the dialog.
+
+**Cleaning up Windows:** Win, `debloat`: the current
+[Win11Debloat](https://github.com/Raphire/Win11Debloat) in its own window
+(admin prompt) to pick ads, nags and preinstalled apps to remove. Not
+declared here on purpose: it's maintained, so it keeps up with what new
+Windows versions add. Run it again after big Windows updates;
+`m debloat -RunSavedSettings` repeats your last choices.
+
 ## By hand
-
-**mpv as the default player.** Windows only lets you set this yourself:
-Settings > Apps > Default apps > MPV Player > set it for the video types.
-
 
 **Mouse (PRO X Superlight 2 Dex).** Settings live in onboard memory, so no
 Logitech software runs. Set once with [OpenMouse](https://control.openmouse.app)

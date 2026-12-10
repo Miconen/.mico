@@ -13,12 +13,17 @@
 //! Anything unavailable is null, never an error: the bar just hides it.
 //!
 //!   mico-stats                      the JSON
+//!   mico-stats --watch              the JSON every 3 s, for the status bar:
+//!                                   one launch instead of one per update
+//!                                   (each launch flashes the busy cursor)
 //!   mico-stats mouse                HID++ conversation, for debugging
 //!   mico-stats volume <exe> <+-n>   change one app's volume by n points
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::os::windows::process::CommandExt;
+use std::sync::Mutex;
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -41,15 +46,54 @@ fn main() {
         println!("{}", hidpp::battery().map_or(Value::Null, |b| b));
         return;
     }
-    let out = json!({
-        "gpu": gpu(),
+    if args.first().map(String::as_str) == Some("--watch") {
+        watch();
+        return;
+    }
+    println!("{}", stats(gpu()));
+}
+
+fn stats(gpu: Option<Value>) -> Value {
+    json!({
+        "gpu": gpu,
         "cpuTemp": cpu_temp(),
         "mouse": hidpp::battery(),
         "minimized": windows_list::minimized(),
         "volumes": audio::volumes(),
         "friends": friends(),
+    })
+}
+
+/// Stats every 3 s until the reader (Zebar) goes away. The GPU comes from one
+/// long-running `nvidia-smi -l 3` instead of a launch per update.
+fn watch() {
+    static GPU: Mutex<Option<Value>> = Mutex::new(None);
+    kill_children_with_us();
+    thread::spawn(|| {
+        use std::io::BufRead;
+        let Ok(mut child) = std::process::Command::new(NVIDIA_SMI)
+            .args([GPU_QUERY, GPU_FORMAT, "-l", "3"])
+            .stdout(std::process::Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+        else {
+            return;
+        };
+        let stdout = child.stdout.take().unwrap();
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { break };
+            *GPU.lock().unwrap() = parse_gpu(&line);
+        }
     });
-    println!("{out}");
+    let mut out = std::io::stdout().lock();
+    loop {
+        let gpu = GPU.lock().unwrap().clone();
+        if writeln!(out, "{}", stats(gpu)).and_then(|_| out.flush()).is_err() {
+            // nvidia-smi is a child with our stdout's lifetime; take it down too.
+            std::process::exit(0);
+        }
+        thread::sleep(Duration::from_secs(3));
+    }
 }
 
 /// Written by `m` (scripts/m) from commands/friends.local.
@@ -61,24 +105,46 @@ fn friends() -> Value {
         .unwrap_or_else(|| json!([]))
 }
 
+const NVIDIA_SMI: &str = r"C:\Windows\System32\nvidia-smi.exe";
+const GPU_QUERY: &str = "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total";
+const GPU_FORMAT: &str = "--format=csv,noheader,nounits";
+
 fn gpu() -> Option<Value> {
-    let out = std::process::Command::new(r"C:\Windows\System32\nvidia-smi.exe")
-        .args([
-            "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total",
-            "--format=csv,noheader,nounits",
-        ])
+    let out = std::process::Command::new(NVIDIA_SMI)
+        .args([GPU_QUERY, GPU_FORMAT])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let n: Vec<f64> = text
-        .lines()
-        .next()?
-        .split(',')
-        .filter_map(|v| v.trim().parse().ok())
-        .collect();
+    parse_gpu(String::from_utf8_lossy(&out.stdout).lines().next()?)
+}
+
+fn parse_gpu(line: &str) -> Option<Value> {
+    let n: Vec<f64> = line.split(',').filter_map(|v| v.trim().parse().ok()).collect();
     (n.len() == 4)
         .then(|| json!({ "util": n[0], "temp": n[1], "vramUsed": n[2], "vramTotal": n[3] }))
+}
+
+/// Puts this process in a job that kills everything in it when its last
+/// handle closes, i.e. when we exit or are killed; children (nvidia-smi)
+/// join it, so they can't outlive us.
+fn kill_children_with_us() {
+    use windows::Win32::System::JobObjects::*;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    unsafe {
+        let Ok(job) = CreateJobObjectW(None, windows::core::PCWSTR::null()) else {
+            return;
+        };
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let _ = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const std::ffi::c_void,
+            std::mem::size_of_val(&info) as u32,
+        );
+        let _ = AssignProcessToJobObject(job, GetCurrentProcess());
+        // The handle stays open for the life of the process, on purpose.
+    }
 }
 
 /// LibreHardwareMonitor's /data.json is a tree of {Text, Value, Children};

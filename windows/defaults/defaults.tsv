@@ -1,0 +1,15 @@
+# Default apps, applied by `mico windows` through Windows' "default associations
+# configuration" policy: Windows re-applies this list at every sign-in, so a
+# default changed by hand in Settings lasts until the next sign-in. Change it
+# here instead.
+#
+# progid<TAB>app name<TAB>extensions and protocols (space separated)
+# ProgIds: mpv.file and Firefox's from their installers, mico.nvim from
+# apply.ps1. Pictures open in mpv too (image mode: windows/mpv/input.conf).
+
+mpv.file	mpv	.mp4 .mkv .webm .mov .avi .m4v .mpg .mpeg .ts .m2ts .wmv .flv .3gp .ogv .mp3 .flac .m4a .ogg .opus .wav .aac .wma .mka
+mpv.file	mpv	.jpg .jpeg .jfif .png .apng .gif .webp .bmp .tif .tiff .heic .heif .avif .jxl .ico
+FirefoxURL-308046B0AF4A39CB	Firefox	http https
+FirefoxHTML-308046B0AF4A39CB	Firefox	.htm .html .xhtml
+FirefoxPDF-308046B0AF4A39CB	Firefox	.pdf
+mico.nvim	nvim	.txt .md .markdown .log .json .jsonc .yaml .yml .toml .ini .cfg .conf .xml .csv .tsv .lua .py .js .mjs .ts .tsx .jsx .css .scss .sh .bash .zsh .nix .rs .go .c .h .cpp .hpp .java .kt .rb .sql .diff .patch .env .gitignore .editorconfig

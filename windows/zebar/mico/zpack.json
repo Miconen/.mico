@@ -32,11 +32,11 @@
           },
           {
             "program": "__MICO_BIN__/mico-stats.exe",
-            "argsRegex": "^$|^volume [\\w.-]+ -?\\d+$"
+            "argsRegex": "^--watch$|^volume [\\w.-]+ -?\\d+$"
           },
           {
             "program": "__MICO_BIN__/mediakey.exe",
-            "argsRegex": "^(picker|players|activate \\d+)$"
+            "argsRegex": "^(picker|players --watch|activate \\d+)$"
           },
           {
             "program": "C:/Windows/System32/SndVol.exe",
@@ -85,7 +85,7 @@
         "shellCommands": [
           {
             "program": "__MICO_BIN__/mediakey.exe",
-            "argsRegex": "^players$"
+            "argsRegex": "^players --watch$"
           }
         ]
       },

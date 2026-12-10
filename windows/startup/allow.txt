@@ -1,0 +1,25 @@
+# Programs allowed to start at sign-in; `mico windows` switches every other
+# entry off (the same switch as Settings > Apps > Startup, so nothing is
+# deleted and you can flip one back there; it's switched off again next run).
+# Names as Settings' registry knows them: the Run value name, or the shortcut
+# file name in a Startup folder. * matches anything. Case doesn't matter.
+
+# mico and the desktop
+mico-mediakey
+Zebar
+Flow.Launcher
+AltSnap
+komorebi.lnk
+Everything
+# drivers and Windows
+MOTUMSeries.exe
+SecurityHealth
+
+# apps
+Discord
+Steam
+Spotify*
+Medal
+Mozilla-Firefox-*
+ShareX.lnk
+Thunderbird.lnk

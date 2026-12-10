@@ -1,5 +1,5 @@
 # Windows settings as registry values, applied by `mico windows` (only when different).
-# key<TAB>name<TAB>type<TAB>value. Types: REG_DWORD (0x..), REG_SZ, REG_BINARY (hex).
+# key<TAB>name<TAB>type<TAB>value. Types: REG_DWORD (0x..), REG_SZ, REG_BINARY (hex). Name "(Default)" is the key's unnamed value.
 # Most appearance changes show after sign-out (or Explorer restart).
 
 # dark mode
@@ -26,3 +26,29 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run	Zebar	REG_SZ	"C:\Program File
 
 # Desktop icons hidden; `m desktop-icons` toggles them (needs Explorer restart to apply from here).
 HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	HideIcons	REG_DWORD	0x1
+
+# Explorer: show extensions and hidden files, open to This PC, no recent or
+# frequent files in Quick Access. Restart Explorer (or sign out) to see it.
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	HideFileExt	REG_DWORD	0x0
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	Hidden	REG_DWORD	0x1
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	LaunchTo	REG_DWORD	0x1
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer	ShowRecent	REG_DWORD	0x0
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer	ShowFrequent	REG_DWORD	0x0
+# The full right-click menu straight away (no "Show more options"): an empty
+# override for Windows 11's new menu.
+HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32	(Default)	REG_SZ	
+
+# Mouse: no acceleration ("Enhance pointer precision" off), so the same hand
+# movement is always the same distance. Takes effect after sign-out.
+HKCU\Control Panel\Mouse	MouseSpeed	REG_SZ	0
+HKCU\Control Panel\Mouse	MouseThreshold1	REG_SZ	0
+HKCU\Control Panel\Mouse	MouseThreshold2	REG_SZ	0
+
+# Keyboard: shortest delay before a held key repeats, fastest repeat (j/k in
+# nvim). Takes effect after sign-out.
+HKCU\Control Panel\Keyboard	KeyboardDelay	REG_SZ	0
+HKCU\Control Panel\Keyboard	KeyboardSpeed	REG_SZ	31
+
+# Calls (Discord): leave other sounds alone ("Do nothing"; Windows' default
+# turns everything else down 80%).
+HKCU\Software\Microsoft\Multimedia\Audio	UserDuckingPreference	REG_DWORD	0x3

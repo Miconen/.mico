@@ -10,12 +10,11 @@
 // Paths with __MICO_BIN__ are filled in by `mico windows` at install time.
 
 import * as zebar from './zebar.js';
-import { watchPlayers } from './players.js';
+import { streamLines, watchPlayers } from './players.js';
 
 const MICO_BIN = '__MICO_BIN__';
 const KOMOREBIC = 'C:/Program Files/komorebi/bin/komorebic.exe';
 const WS_KEYS = ['y', 'u', 'i', 'o', 'p'];
-const STATS_EVERY_MS = 3000;
 
 // Nerd Font glyphs (Maple Mono NF).
 const ICON = {
@@ -234,6 +233,7 @@ const HIDDEN_TRAY = [
   /motu|m series/i,
   /^everything/i,
   /flow ?launcher/i,
+  /altsnap/i,
   /windows security|defender/i,
 ];
 let showHiddenTray = false;
@@ -286,12 +286,11 @@ function renderTray(systray) {
 
 let hw = {};
 
-async function pollStats() {
+function onStats(line) {
   try {
-    const r = await zebar.shellExec(`${MICO_BIN}/mico-stats.exe`, '');
-    hw = JSON.parse(r.stdout);
+    hw = JSON.parse(line);
   } catch {
-    hw = {};
+    return;
   }
   render();
 }
@@ -377,5 +376,4 @@ watchPlayers(zebar, MICO_BIN, m => {
   players = m;
   render();
 });
-pollStats();
-setInterval(pollStats, STATS_EVERY_MS);
+streamLines(zebar, `${MICO_BIN}/mico-stats.exe`, '--watch', onStats);

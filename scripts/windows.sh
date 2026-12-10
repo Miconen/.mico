@@ -203,6 +203,20 @@ done
 
 # Copy, not symlink: Windows apps don't follow links into \\wsl$, and the
 # configs must work while WSL is not running.
+# Copies a built exe over the installed one. Running copies lock the file and
+# the status bar restarts its helpers within 2 s, so kill and copy at once,
+# and retry if one came back in between. Callers start the daemon again.
+replace_exe() {
+  local name="$1" src="$2" dst="$3"
+  for _ in 1 2 3 4 5 6 7 8; do
+    (cd /mnt/c && "$TASKKILL" /im "$name" /f /t >/dev/null 2>&1) || true
+    install -Dm755 "$src" "$dst" 2>/dev/null && return 0
+    sleep 0.3
+  done
+  warn "could not replace $name (still running?)"
+  return 1
+}
+
 install_file() {
   local src="$1" dst="$2"
   if [[ -f $dst ]] && cmp -s "$src" "$dst"; then
@@ -295,11 +309,60 @@ else
   skip "komorebi not running (starts at sign-in, or: komorebic start --whkd)"
 fi
 
+step "AltSnap (windows/altsnap/AltSnap.ini)"
+
+AS_DIR="$(wslpath -u "$(win_env APPDATA)")/AltSnap"
+if [[ ! -f $AS_DIR/AltSnap.exe ]]; then
+  warn "AltSnap not installed (AltSnap.AltSnap in packages.txt)"
+else
+  # AltSnap's ini is UTF-16; start from it, or from its shipped defaults
+  # (AltSnap.dni) on first run, and set only the keys windows/altsnap lists.
+  as_ini="$AS_DIR/AltSnap.ini"
+  as_src="$as_ini"
+  [[ -f $as_src ]] || as_src="$AS_DIR/AltSnap.dni"
+  as_want="$(iconv -f UTF-16 -t UTF-8 "$as_src" | tr -d '\r' | awk '
+    NR == FNR {
+      if ($0 ~ /^\[/) sec = $0
+      else if ($0 ~ /^[A-Za-z]+=/) { k = substr($0, 1, index($0, "=") - 1); want[sec "|" k] = $0 }
+      next
+    }
+    /^\[/ { sec = $0 }
+    /^[A-Za-z]+=/ { k = substr($0, 1, index($0, "=") - 1); if ((sec "|" k) in want) $0 = want[sec "|" k] }
+    { print }
+  ' "$WIN/altsnap/AltSnap.ini" -)"
+  if [[ -f $as_ini ]] && [[ "$(iconv -f UTF-16 -t UTF-8 "$as_ini" | tr -d '\r')" == "$as_want" ]]; then
+    skip "AltSnap.ini up to date"
+  else
+    ok "AltSnap.ini (Caps + drag moves windows)"
+    if ((!DRY)); then
+      { printf '\xff\xfe'; printf '%s\n' "$as_want" | sed 's/$/\r/' | iconv -f UTF-8 -t UTF-16LE; } >"$as_ini.new"
+      mv "$as_ini.new" "$as_ini"
+      (cd /mnt/c && "$TASKKILL" /im AltSnap.exe /f >/dev/null 2>&1) || true
+    fi
+  fi
+  as_exe_w="$(win_env APPDATA)\\AltSnap\\AltSnap.exe"
+  run_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+  if "$REG" query "$run_key" /v AltSnap >/dev/null 2>&1; then
+    skip "AltSnap autostart registered"
+  else
+    ok "registering AltSnap to start at sign-in"
+    run "$REG" add "$run_key" /v AltSnap /t REG_SZ /d "\"$as_exe_w\"" /f >/dev/null
+  fi
+  if (cd /mnt/c && "$TASKLIST" /fi "imagename eq AltSnap.exe" /nh 2>/dev/null) | grep -qi altsnap; then
+    skip "AltSnap running"
+  else
+    ok "starting AltSnap"
+    run "$PS" -NoProfile -Command "Start-Process -FilePath '$as_exe_w'" </dev/null
+  fi
+fi
+
 step "mpv (windows/mpv)"
 
 MPV_DIR="$(wslpath -u "$(win_env APPDATA)")/mpv"
 install_file "$WIN/mpv/mpv.conf" "$MPV_DIR/mpv.conf"
 install_file "$WIN/mpv/script-opts/uosc.conf" "$MPV_DIR/script-opts/uosc.conf"
+install_file "$WIN/mpv/script-opts/autoload.conf" "$MPV_DIR/script-opts/autoload.conf"
+install_file "$WIN/mpv/input.conf" "$MPV_DIR/input.conf"
 
 # Scripts: uosc (interface) pinned to a release, re-fetched when the pin moves;
 # thumbfast and autoload are single files, fetched once.
@@ -315,6 +378,25 @@ else
     (cd "$MPV_DIR" && unzip -oq "$uosc_tmp/uosc.zip")
     printf '%s\n' "$UOSC_VERSION" >"$MPV_DIR/scripts/uosc/.mico-version"
     rm -rf "$uosc_tmp"
+  fi
+fi
+# mpv-image-viewer: pictures in mpv (zoom, pan, rotate). No releases, so a
+# pinned commit; its scripts and their default options, our keys and profile.
+MPVI_COMMIT=3761e4e4d84e2047d63d861719dc1d6cbebeac20
+if [[ "$(cat "$MPV_DIR/scripts/mpvi/.mico-version" 2>/dev/null)" == "$MPVI_COMMIT" ]]; then
+  skip "mpv-image-viewer ${MPVI_COMMIT:0:7}"
+else
+  ok "mpv-image-viewer ${MPVI_COMMIT:0:7}"
+  if ((! DRY)); then
+    mpvi_tmp="$(mktemp -d)"
+    curl -fsSL -o "$mpvi_tmp/mpvi.zip" "https://github.com/eugenesvk/mpv-image-viewer/archive/$MPVI_COMMIT.zip"
+    (cd "$mpvi_tmp" && unzip -q mpvi.zip)
+    rm -rf "$MPV_DIR/scripts/mpvi" "$MPV_DIR/script-opts/mpvi"
+    mkdir -p "$MPV_DIR/scripts" "$MPV_DIR/script-opts"
+    cp -r "$mpvi_tmp"/mpv-image-viewer-*/scripts/mpvi "$MPV_DIR/scripts/mpvi"
+    cp -r "$mpvi_tmp"/mpv-image-viewer-*/script-opts/mpvi "$MPV_DIR/script-opts/mpvi"
+    printf '%s\n' "$MPVI_COMMIT" >"$MPV_DIR/scripts/mpvi/.mico-version"
+    rm -rf "$mpvi_tmp"
   fi
 fi
 for script in \
@@ -333,7 +415,6 @@ step "Windows settings (windows/registry.tsv)"
 
 reg_same() {
   local type="$1" current="$2" value="$3"
-  [[ -n $current ]] || return 1
   case "$type" in
   REG_DWORD) ((current == value)) ;;
   REG_BINARY) [[ ${current^^} == "${value^^}" ]] ;;
@@ -345,10 +426,13 @@ reg_changed=0
 # fd 3: reg.exe reads stdin and would swallow the rest of the file.
 while IFS=$'\t' read -r -u 3 key name type value; do
   [[ -z $key || $key == '#'* ]] && continue
+  # "(Default)" is the key's unnamed value (reg.exe /ve).
+  if [[ $name == '(Default)' ]]; then vflag=(/ve); else vflag=(/v "$name"); fi
   # Line format: "    <name>    <TYPE>    <data>"; names may contain spaces.
-  current="$("$REG" query "$key" /v "$name" 2>/dev/null | tr -d '\r' \
-    | awk -v n="$name" -v t="$type" '{ i = index($0, "    " n "    " t); if (i) { s = substr($0, i + length(n) + length(t) + 8); sub(/^ +/, "", s); print s } }')" || true
-  if reg_same "$type" "$current" "$value"; then
+  # Printed with a leading "=" so an existing empty value differs from none.
+  current="$("$REG" query "$key" "${vflag[@]}" 2>/dev/null | tr -d '\r' \
+    | awk -v n="$name" -v t="$type" '{ i = index($0, "    " n "    " t); if (i) { s = substr($0, i + length(n) + length(t) + 8); sub(/^ +/, "", s); print "=" s } }')" || true
+  if [[ -n $current ]] && reg_same "$type" "${current#=}" "$value"; then
     continue
   fi
   reg_changed=1
@@ -358,13 +442,33 @@ while IFS=$'\t' read -r -u 3 key name type value; do
     ok "  (machine-wide: approve the admin prompt; takes effect after a reboot)"
     run "$PS" -NoProfile -Command "Start-Process reg.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'add \"$key\" /v \"$name\" /t $type /d $value /f'" </dev/null
   else
-    run "$REG" add "$key" /v "$name" /t "$type" /d "$value" /f >/dev/null
+    run "$REG" add "$key" "${vflag[@]}" /t "$type" /d "$value" /f >/dev/null
   fi
 done 3<"$WIN/registry.tsv"
 if ((reg_changed)); then
   ok "sign out (or restart Explorer) to see appearance changes"
 else
   skip "registry up to date"
+fi
+
+step "Default apps (windows/defaults/defaults.tsv)"
+
+# PowerShell does the registry work; it prints its own +/- lines.
+if ((DRY)); then
+  skip "would apply windows/defaults/defaults.tsv"
+else
+  (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/defaults/apply.ps1")" \
+    -Tsv "$(wslpath -w "$WIN/defaults/defaults.tsv")" -Distro "${WSL_DISTRO_NAME:-archlinux}" \
+    -Opener "$REPO/scripts/open-in-nvim" </dev/null) | tr -d '\r'
+fi
+
+step "Startup programs (windows/startup/allow.txt)"
+
+if ((DRY)); then
+  skip "would apply windows/startup/allow.txt"
+else
+  (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/apply.ps1")" \
+    -Allow "$(wslpath -w "$WIN/startup/allow.txt")" </dev/null) | tr -d '\r'
 fi
 
 step "Windows Terminal (windows/terminal/settings.json)"
@@ -596,10 +700,7 @@ if [[ -f $MK_EXE ]] && cmp -s "$MK_BUILT" "$MK_EXE"; then
   skip "mediakey.exe up to date"
 else
   ok "installing $MK_EXE_W"
-  if mk_running; then
-    run "$TASKKILL" /im mediakey.exe /f >/dev/null
-  fi
-  ((DRY)) || install -Dm755 "$MK_BUILT" "$MK_EXE"
+  ((DRY)) || replace_exe mediakey.exe "$MK_BUILT" "$MK_EXE"
 fi
 
 run_key='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -624,12 +725,13 @@ ZEBAR_VERSION=3.3.1 # the client library must match the installed app
 ZEBAR_DIR="$WIN_HOME/.glzr/zebar"
 MICO_BIN_FWD="${LOCALAPPDATA_W//\\//}/mico/bin" # C:/Users/<you>/AppData/Local/mico/bin
 
-# mico-stats is run by the bar every few seconds; nothing keeps it open.
+# Each bar keeps a `mico-stats --watch` running, which locks the exe: stop
+# them first; the bar restarts them 2 s later.
 if [[ -f $MK_DIR/mico-stats.exe ]] && cmp -s "$BUILT/mico-stats.exe" "$MK_DIR/mico-stats.exe"; then
   skip "mico-stats.exe up to date"
 else
   ok "installing mico-stats.exe"
-  ((DRY)) || install -Dm755 "$BUILT/mico-stats.exe" "$MK_DIR/mico-stats.exe"
+  ((DRY)) || replace_exe mico-stats.exe "$BUILT/mico-stats.exe" "$MK_DIR/mico-stats.exe"
 fi
 
 if [[ ! -f $ZEBAR_EXE ]]; then
@@ -692,7 +794,13 @@ else
   if zebar_running && ((zb_changed == 0)); then
     skip "Zebar running"
   else
-    zebar_running && run "$TASKKILL" /im zebar.exe /f >/dev/null 2>&1
+    if zebar_running && ((!DRY)); then
+      # /t takes its WebView2 processes too. Starting again while they still
+      # hold Zebar's browser profile gives blank widgets: wait them out.
+      (cd /mnt/c && "$TASKKILL" /im zebar.exe /f /t >/dev/null 2>&1) || true
+      for _ in 1 2 3 4 5 6 7 8 9 10; do zebar_running || break; sleep 0.5; done
+      sleep 2
+    fi
     ok "starting Zebar"
     run "$PS" -NoProfile -Command "Start-Process -FilePath 'C:\\Program Files\\glzr.io\\Zebar\\zebar.exe'" </dev/null
   fi

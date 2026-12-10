@@ -62,8 +62,33 @@
       "kind": "Exe",
       "id": "RuneLite.exe",
       "matching_strategy": "Equals"
+    },
+    {
+      "kind": "Class",
+      "id": "CabinetWClass",
+      "matching_strategy": "Equals"
+    },
+    {
+      "kind": "Exe",
+      "id": "mpv.exe",
+      "matching_strategy": "Equals"
+    },
+    {
+      "kind": "Exe",
+      "id": "Photos.exe",
+      "matching_strategy": "Equals"
+    },
+    {
+      "kind": "Exe",
+      "id": "qView.exe",
+      "matching_strategy": "Equals"
     }
   ],
+  "display_index_preferences": {
+    "0": "DEL41D9-5&a9e89a6&0&UID33025",
+    "1": "ENC2455-5&a9e89a6&0&UID33027",
+    "2": "ENC2456-5&a9e89a6&0&UID33024"
+  },
   "monitors": [
     {
       "workspaces": [
@@ -99,16 +124,30 @@
     {
       "workspaces": [
         {
-          "name": "1",
-          "layout": "BSP"
+          "name": "right",
+          "layout": "BSP",
+          "initial_workspace_rules": [
+            {
+              "kind": "Exe",
+              "id": "Discord.exe",
+              "matching_strategy": "Equals"
+            }
+          ]
         }
       ]
     },
     {
       "workspaces": [
         {
-          "name": "1",
-          "layout": "BSP"
+          "name": "left",
+          "layout": "BSP",
+          "initial_workspace_rules": [
+            {
+              "kind": "Exe",
+              "id": "firefox.exe",
+              "matching_strategy": "Equals"
+            }
+          ]
         }
       ]
     }

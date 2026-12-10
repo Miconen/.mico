@@ -17,6 +17,9 @@
 //!
 //! One-shot commands, used by the Flow plugin (windows/flow-m):
 //!   mediakey players                         sessions as JSON
+//!   mediakey players --watch                 a JSON line on every change
+//!                                            (the status bar; one launch, so
+//!                                            no busy cursor every second)
 //!   mediakey picker                          open the players picker
 //!   mediakey skip [previous]                 next / previous track on the
 //!                                            playing session
@@ -75,7 +78,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("players") => {
-            println!("{}", players_json());
+            if args.get(1).map(String::as_str) == Some("--watch") {
+                watch_players();
+            } else {
+                println!("{}", players_json());
+            }
             return;
         }
         // Caps+ä / Caps+ö (whkdrc): next / previous on whatever is playing.
@@ -476,6 +483,32 @@ fn app_name(id: &str) -> String {
             .unwrap_or(id)
             .trim_end_matches(".exe")
             .to_string(),
+    }
+}
+
+/// Prints players_json() whenever it changes, checking 4 times a second. An
+/// empty line every 10 s otherwise: the write fails once the reader (Zebar)
+/// is gone, which ends this process.
+fn watch_players() {
+    let mut out = std::io::stdout().lock();
+    let mut last = String::new();
+    let mut quiet = Instant::now();
+    loop {
+        let now = players_json();
+        let line = if now != last {
+            last = now.clone();
+            now
+        } else if quiet.elapsed() >= Duration::from_secs(10) {
+            String::new()
+        } else {
+            thread::sleep(Duration::from_millis(250));
+            continue;
+        };
+        if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
+            return;
+        }
+        quiet = Instant::now();
+        thread::sleep(Duration::from_millis(250));
     }
 }
 

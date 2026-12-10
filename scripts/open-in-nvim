@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#
+# Opens a Windows file in nvim, in a Windows Terminal window, with the file's
+# folder as the working directory. Windows' default for text and code files
+# (windows/defaults): mico.nvim runs
+#   wt.exe -w new -p archlinux wsl.exe -d archlinux -e ~/.mico/scripts/open-in-nvim "C:\path\file.txt"
+set -euo pipefail
+
+f="$(wslpath -u "$1")"
+cd "$(dirname "$f")"
+# A login shell, for the same PATH (nix profile) as a terminal; no zellij,
+# it only starts in interactive shells.
+exec zsh -lc 'exec nvim "$1"' _ "$f"
