@@ -1,0 +1,1056 @@
+//! One media button that does the obvious thing.
+//!
+//! Tap:  something playing -> pause it.
+//!       Double tap: next track (the first tap's pause is undone). Triple:
+//!       previous track.
+//!       nothing playing   -> resume whatever played last, if that was recent,
+//!                            otherwise Spotify.
+//! Hold: the players picker, as soon as the hold registers. It presses
+//!       Ctrl+Alt+Shift+F9, which Flow Launcher maps to the query `m players `
+//!       (windows/flow/settings.json).
+//!
+//! Works on Windows' media sessions (the same ones the volume flyout shows), so
+//! it never depends on which window has focus. Log: %LOCALAPPDATA%\mico\mediakey.log
+//!
+//! While Zebar (the status bar) runs, it also keeps the Windows taskbar hidden
+//! on every monitor; if Zebar is gone, the taskbar comes back.
+//!
+//! One-shot commands, used by the Flow plugin (windows/flow-m):
+//!   mediakey players                         sessions as JSON
+//!   mediakey picker                          open the players picker
+//!   mediakey skip [previous]                 next / previous track on the
+//!                                            playing session
+//!   mediakey stash | unstash                 minimize the focused window /
+//!                                            restore the last one stashed
+//!   mediakey float                           toggle floating, remembering the
+//!                                            floating size across a tile
+//!   mediakey activate <hwnd>                 focus a window, restoring it if
+//!                                            minimized (the bar's window list)
+//!   mediakey control <action> [app] [title]  toggle | next | previous on one
+//!                                            session (tap = same as the
+//!                                            button, discord-mute = the mute
+//!                                            keybind); select = play it and
+//!                                            pause the rest; music = the
+//!                                            same for Spotify
+
+#![windows_subsystem = "windows"]
+
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
+    GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
+    KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+    RegisterHotKey, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_F9, VK_F11, VK_F12, VK_MENU, VK_SHIFT,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetMessageW, MSG, PM_REMOVE, PeekMessageW, SW_SHOWMINNOACTIVE, WM_HOTKEY,
+};
+use windows::core::{Result, w};
+
+/// How long after something stops playing a tap still resumes it instead of Spotify.
+const RESUME_WINDOW: Duration = Duration::from_secs(10 * 60);
+/// Holding the button at least this long means "music".
+const HOLD: Duration = Duration::from_millis(400);
+const POLL: Duration = Duration::from_millis(500);
+/// A tap this soon after the previous one's release makes a double/triple tap.
+const MULTI_TAP: Duration = Duration::from_millis(350);
+const DEFAULT_HOTKEY: &str = "ctrl+alt+shift+f12";
+
+type LastPlaying = Arc<Mutex<HashMap<String, Instant>>>;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("players") => {
+            println!("{}", players_json());
+            return;
+        }
+        // Caps+ä / Caps+ö (whkdrc): next / previous on whatever is playing.
+        Some("skip") => {
+            if let Err(e) = skip(args.get(1).map(String::as_str) == Some("previous")) {
+                log(&format!("skip failed: {e}"));
+            }
+            return;
+        }
+        // Caps+n / Caps+Shift+n (whkdrc): minimize a window and bring it back.
+        Some("stash") => {
+            stash::push();
+            return;
+        }
+        Some("unstash") => {
+            stash::pop();
+            return;
+        }
+        // Caps+w: komorebic toggle-float, but a window floated again gets the
+        // size and place it had before it was tiled.
+        Some("float") => {
+            stash::toggle_float();
+            return;
+        }
+        Some("activate") => {
+            if let Some(h) = args.get(1).and_then(|v| v.parse().ok()) {
+                stash::activate(h);
+            }
+            return;
+        }
+        // The status bar's "all players" click: same as holding the button.
+        Some("picker") => {
+            open_picker();
+            return;
+        }
+        Some("control") => {
+            let get = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+            if let Err(e) = control(get(1), get(2), get(3)) {
+                log(&format!("control {} failed: {e}", get(1)));
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    // `mediakey list` prints the media sessions Windows sees, for debugging.
+    if std::env::args().nth(1).as_deref() == Some("list") {
+        match list_sessions() {
+            Ok(sessions) => {
+                for (id, s) in &sessions {
+                    println!("{id}\t{:?}", status(s).0);
+                }
+            }
+            Err(e) => println!("error: {e}"),
+        }
+        return;
+    }
+
+    // One instance per login session; a second start just exits.
+    unsafe {
+        let _ = CreateMutexW(None, true, w!("Local\\mico-mediakey"));
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return;
+        }
+    }
+
+    let spec = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| DEFAULT_HOTKEY.to_string());
+    let Some((mods, vk)) = parse_hotkey(&spec) else {
+        log(&format!(
+            "bad hotkey spec {spec:?}, expected e.g. {DEFAULT_HOTKEY}"
+        ));
+        return;
+    };
+
+    unsafe {
+        if let Err(e) = RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk) {
+            log(&format!("RegisterHotKey({spec}) failed, is it taken? {e}"));
+            return;
+        }
+    }
+    log(&format!("listening on {spec}"));
+
+    let last: LastPlaying = Arc::default();
+    {
+        let last = last.clone();
+        thread::spawn(move || watch(last));
+    }
+
+    // Multi-tap: the first tap acts at once; a second one soon after turns
+    // it into "next", a third into "previous" (see multi_tap).
+    let mut last_tap: Option<Instant> = None;
+    let mut taps = 0u32;
+    let mut msg = MSG::default();
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+        if msg.message != WM_HOTKEY {
+            continue;
+        }
+        if is_held(vk) {
+            log("hold: opening the players picker");
+            open_picker();
+            taps = 0;
+        } else {
+            let quick = last_tap.is_some_and(|t| t.elapsed() < MULTI_TAP);
+            taps = if quick { taps + 1 } else { 1 };
+            let result = if taps == 1 {
+                tap(&last)
+            } else {
+                // Second tap: wait out the window first, so a third tap goes
+                // straight to "previous" without a moment of the next song.
+                settle(vk);
+                taps = if third_tap(vk) { 3 } else { 2 };
+                multi_tap(taps, &last)
+            };
+            if let Err(e) = result {
+                log(&format!("tap x{taps} failed: {e}"));
+            }
+            if taps >= 3 {
+                taps = 0;
+            }
+        }
+        settle(vk);
+        // Measured from the release, so a slow press still counts.
+        last_tap = Some(Instant::now());
+    }
+}
+
+/// After a second tap: does a third arrive within the multi-tap window?
+fn third_tap(vk: u32) -> bool {
+    let deadline = Instant::now() + MULTI_TAP;
+    let mut msg = MSG::default();
+    while Instant::now() < deadline {
+        if unsafe { PeekMessageW(&mut msg, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) }.as_bool() {
+            return true;
+        }
+        // A press whose hotkey message hasn't been queued yet.
+        if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
+
+/// Second tap: undo the first tap's pause and skip to the next track. Third:
+/// the previous track (pressed twice when more than a few seconds in, since
+/// players treat the first "previous" as "restart this song").
+/// The session is the one that played most recently, i.e. the one the first
+/// tap just paused or started.
+fn multi_tap(taps: u32, last: &LastPlaying) -> Result<()> {
+    let sessions = list_sessions()?;
+    let recent = {
+        let last = last.lock().unwrap();
+        sessions
+            .iter()
+            .filter_map(|(id, s)| last.get(id).map(|t| (*t, id, s)))
+            .max_by_key(|(t, _, _)| *t)
+            .map(|(_, id, s)| (id.clone(), s.clone()))
+    };
+    let Some((id, s)) = recent.or_else(|| sessions.first().cloned()) else {
+        return Ok(());
+    };
+    match taps {
+        2 => {
+            log(&format!("double tap: next on {id}"));
+            s.TrySkipNextAsync()?.join()?;
+        }
+        3 => {
+            let into = s
+                .GetTimelineProperties()
+                .and_then(|t| t.Position())
+                .map(|p| p.duration as f64 / 1e7)
+                .unwrap_or(0.0);
+            log(&format!("triple tap: previous on {id} ({into:.0}s in)"));
+            s.TrySkipPreviousAsync()?.join()?;
+            if into > 3.0 {
+                thread::sleep(Duration::from_millis(150));
+                s.TrySkipPreviousAsync()?.join()?;
+            }
+        }
+        _ => return Ok(()),
+    }
+    // Keep playing whatever the first tap did.
+    s.TryPlayAsync()?.join()?;
+    Ok(())
+}
+
+/// One physical press = one action. While the button is held the mouse keeps
+/// repeating the key, and after the picker's injected F9 a repeat no longer
+/// counts as one, so it would arrive as a fresh press. Wait for the release,
+/// then drop whatever queued up meanwhile.
+fn settle(vk: u32) {
+    while unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+        thread::sleep(Duration::from_millis(15));
+    }
+    let mut msg = MSG::default();
+    while unsafe { PeekMessageW(&mut msg, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) }.as_bool() {}
+}
+
+/// Record when each session was last seen playing; every 2 s, sync the
+/// taskbar's visibility with Zebar.
+fn watch(last: LastPlaying) {
+    let mut tick = 0u32;
+    loop {
+        if tick.is_multiple_of(4) {
+            taskbar::sync();
+        }
+        tick = tick.wrapping_add(1);
+        if let Ok(sessions) = list_sessions() {
+            let now = Instant::now();
+            let mut last = last.lock().unwrap();
+            for (id, s) in &sessions {
+                if status(s) == Status::Playing {
+                    last.insert(id.clone(), now);
+                }
+            }
+        }
+        thread::sleep(POLL);
+    }
+}
+
+fn tap(last: &LastPlaying) -> Result<()> {
+    let sessions = list_sessions()?;
+    describe("tap", &sessions, last);
+
+    let playing: Vec<_> = sessions
+        .iter()
+        .filter(|(_, s)| status(s) == Status::Playing)
+        .collect();
+    if !playing.is_empty() {
+        let mut last = last.lock().unwrap();
+        for (id, s) in playing {
+            log(&format!("  pause {id}"));
+            s.TryPauseAsync()?.join()?;
+            last.insert(id.clone(), Instant::now());
+        }
+        return Ok(());
+    }
+
+    let recent = {
+        let last = last.lock().unwrap();
+        sessions
+            .iter()
+            .filter_map(|(id, s)| last.get(id).map(|t| (*t, id, s)))
+            .filter(|(t, _, _)| t.elapsed() < RESUME_WINDOW)
+            .max_by_key(|(t, _, _)| *t)
+            .map(|(_, id, s)| (id.clone(), s.clone()))
+    };
+    if let Some((id, s)) = recent {
+        log(&format!("  resume {id}"));
+        s.TryPlayAsync()?.join()?;
+        return Ok(());
+    }
+
+    play_spotify(&sessions)
+}
+
+fn music(last: &LastPlaying) -> Result<()> {
+    let sessions = list_sessions()?;
+    describe("hold", &sessions, last);
+
+    if let Some((id, s)) = sessions.iter().find(|(id, _)| is_spotify(id))
+        && status(s) == Status::Playing
+    {
+        log(&format!("  pause {id}"));
+        s.TryPauseAsync()?.join()?;
+        return Ok(());
+    }
+
+    for (id, s) in &sessions {
+        if !is_spotify(id) && status(s) == Status::Playing {
+            log(&format!("  pause {id}"));
+            s.TryPauseAsync()?.join()?;
+        }
+    }
+    play_spotify(&sessions)
+}
+
+fn play_spotify(sessions: &[(String, Session)]) -> Result<()> {
+    if let Some((id, s)) = sessions.iter().find(|(id, _)| is_spotify(id)) {
+        log(&format!("  play {id}"));
+        s.TryPlayAsync()?.join()?;
+        return Ok(());
+    }
+
+    // Not running. The URI works for both the installer and Store builds.
+    log("  launch spotify");
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            w!("spotify:"),
+            None,
+            None,
+            SW_SHOWMINNOACTIVE,
+        );
+    }
+    // Its media session only appears once the app is up; wait for it off-thread.
+    thread::spawn(|| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(500));
+            let Ok(sessions) = list_sessions() else {
+                continue;
+            };
+            if let Some((id, s)) = sessions.iter().find(|(id, _)| is_spotify(id)) {
+                log(&format!("  play {id} (after launch)"));
+                if let Err(e) = s.TryPlayAsync().and_then(|op| op.join()) {
+                    log(&format!("  play after launch failed: {e}"));
+                }
+                return;
+            }
+        }
+        log("  spotify never showed a media session");
+    });
+    Ok(())
+}
+
+/// Press Ctrl+Alt+Shift+F9: Flow's custom query hotkey for `m players `.
+/// The mouse is still holding Ctrl+Alt+Shift (its button sends
+/// Ctrl+Alt+Shift+F12), so only the modifiers that are up get pressed, and
+/// only those are released again.
+fn open_picker() {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
+                ..Default::default()
+            },
+        },
+    };
+    let missing: Vec<VIRTUAL_KEY> = [VK_CONTROL, VK_MENU, VK_SHIFT]
+        .into_iter()
+        .filter(|m| unsafe { GetAsyncKeyState(m.0 as i32) } as u16 & 0x8000 == 0)
+        .collect();
+    let mut inputs: Vec<INPUT> = missing.iter().map(|&m| key(m, false)).collect();
+    inputs.push(key(VK_F9, false));
+    inputs.push(key(VK_F9, true));
+    inputs.extend(missing.iter().rev().map(|&m| key(m, true)));
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+}
+
+/// Ctrl+Alt+Shift+<key> down and up; modifiers already held are left alone.
+fn press_combo(trigger: VIRTUAL_KEY) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        KEYEVENTF_SCANCODE, MAPVK_VK_TO_VSC, MapVirtualKeyW,
+    };
+    // As scan codes, like a physical keyboard: some apps' global keybinds
+    // (Discord's) ignore injected virtual-key presses.
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0),
+                wScan: unsafe { MapVirtualKeyW(vk.0 as u32, MAPVK_VK_TO_VSC) } as u16,
+                dwFlags: if up {
+                    KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP
+                } else {
+                    KEYEVENTF_SCANCODE
+                },
+                ..Default::default()
+            },
+        },
+    };
+    let missing: Vec<VIRTUAL_KEY> = [VK_CONTROL, VK_MENU, VK_SHIFT]
+        .into_iter()
+        .filter(|m| unsafe { GetAsyncKeyState(m.0 as i32) } as u16 & 0x8000 == 0)
+        .collect();
+    let mut down: Vec<INPUT> = missing.iter().map(|&m| key(m, false)).collect();
+    down.push(key(trigger, false));
+    let mut up = vec![key(trigger, true)];
+    up.extend(missing.iter().rev().map(|&m| key(m, true)));
+    unsafe {
+        SendInput(&down, size_of::<INPUT>() as i32);
+        // A real press lasts a moment; some keybind listeners need that.
+        thread::sleep(Duration::from_millis(40));
+        SendInput(&up, size_of::<INPUT>() as i32);
+    }
+}
+
+/// Friendly name for a session's app id.
+fn app_name(id: &str) -> String {
+    match id {
+        "308046B0AF4A39CB" => "Firefox".into(),
+        "Chrome" => "Chrome".into(),
+        "MSEdge" => "Edge".into(),
+        _ if is_spotify(id) => "Spotify".into(),
+        _ => id
+            .rsplit(['\\', '!'])
+            .next()
+            .unwrap_or(id)
+            .trim_end_matches(".exe")
+            .to_string(),
+    }
+}
+
+fn players_json() -> String {
+    let Ok(sessions) = list_sessions() else {
+        return "[]".into();
+    };
+    let items: Vec<String> = sessions
+        .iter()
+        .map(|(id, s)| {
+            let (title, artist) = s
+                .TryGetMediaPropertiesAsync()
+                .and_then(|op| op.join())
+                .map(|p| {
+                    (
+                        p.Title().map(|t| t.to_string_lossy()).unwrap_or_default(),
+                        p.Artist().map(|a| a.to_string_lossy()).unwrap_or_default(),
+                    )
+                })
+                .unwrap_or_default();
+            let state = match status(s) {
+                Status::Playing => "playing",
+                Status::Paused => "paused",
+                Status::Stopped => "stopped",
+                _ => "idle",
+            };
+            format!(
+                "{{\"id\":{},\"app\":{},\"title\":{},\"artist\":{},\"state\":\"{state}\"}}",
+                json_str(id),
+                json_str(&app_name(id)),
+                json_str(&title),
+                json_str(&artist)
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// One action on one session, found by app id and (when several share it,
+/// like browser tabs) by title.
+/// Next or previous on the playing session; with nothing playing, on the
+/// first one that can skip (usually the paused player you'd resume).
+fn skip(previous: bool) -> Result<()> {
+    let sessions = list_sessions()?;
+    let target = sessions
+        .iter()
+        .find(|(_, s)| status(s) == Status::Playing)
+        .or_else(|| sessions.first());
+    let Some((id, s)) = target else {
+        return Ok(());
+    };
+    log(&format!(
+        "skip {} {id}",
+        if previous { "previous" } else { "next" }
+    ));
+    if previous {
+        s.TrySkipPreviousAsync()?.join()?;
+    } else {
+        s.TrySkipNextAsync()?.join()?;
+    }
+    Ok(())
+}
+
+/// The picker's Enter: play this session and pause every other one that's
+/// playing. Taps then follow the usual rule, which now finds this one.
+fn switch_to(id: &str, title: &str) -> Result<()> {
+    let sessions = list_sessions()?;
+    let title_of = |s: &Session| {
+        s.TryGetMediaPropertiesAsync()
+            .and_then(|op| op.join())
+            .and_then(|p| p.Title())
+            .map(|t| t.to_string_lossy())
+            .unwrap_or_default()
+    };
+    let target = sessions
+        .iter()
+        .position(|(sid, s)| sid == id && title_of(s) == title)
+        .or_else(|| sessions.iter().position(|(sid, _)| sid == id));
+    let Some(t) = target else {
+        log(&format!("switch: no session {id}"));
+        return Ok(());
+    };
+    log(&format!("switch to {id}"));
+    for (i, (sid, s)) in sessions.iter().enumerate() {
+        if i != t && status(s) == Status::Playing {
+            log(&format!("  pause {sid}"));
+            s.TryPauseAsync()?.join()?;
+        }
+    }
+    sessions[t].1.TryPlayAsync()?.join()?;
+    Ok(())
+}
+
+fn control(action: &str, id: &str, title: &str) -> Result<()> {
+    if action == "music" {
+        return music(&Arc::default());
+    }
+    if action == "select" {
+        return switch_to(id, title);
+    }
+    if action == "tap" {
+        // Press the button's own key, so the running mediakey treats it as a
+        // tap (its "what played last" memory, and double/triple taps).
+        press_combo(VK_F12);
+        return Ok(());
+    }
+    if action == "discord-mute" {
+        // Discord's toggle-mute keybind, same as the mouse's other side button.
+        press_combo(VK_F11);
+        return Ok(());
+    }
+    let sessions = list_sessions()?;
+    let title_of = |s: &Session| {
+        s.TryGetMediaPropertiesAsync()
+            .and_then(|op| op.join())
+            .and_then(|p| p.Title())
+            .map(|t| t.to_string_lossy())
+            .unwrap_or_default()
+    };
+    let target = sessions
+        .iter()
+        .find(|(sid, s)| sid == id && title_of(s) == title)
+        .or_else(|| sessions.iter().find(|(sid, _)| sid == id));
+    let Some((_, s)) = target else {
+        log(&format!("control {action}: no session {id}"));
+        return Ok(());
+    };
+    log(&format!("control {action} {id}"));
+    match action {
+        "next" => s.TrySkipNextAsync()?.join()?,
+        "previous" => s.TrySkipPreviousAsync()?.join()?,
+        _ => s.TryTogglePlayPauseAsync()?.join()?,
+    };
+    Ok(())
+}
+
+fn list_sessions() -> Result<Vec<(String, Session)>> {
+    let manager = Manager::RequestAsync()?.join()?;
+    let mut out = Vec::new();
+    for s in manager.GetSessions()? {
+        let id = s.SourceAppUserModelId()?.to_string_lossy();
+        out.push((id, s));
+    }
+    Ok(out)
+}
+
+fn status(s: &Session) -> Status {
+    s.GetPlaybackInfo()
+        .and_then(|i| i.PlaybackStatus())
+        .unwrap_or(Status::Closed)
+}
+
+fn is_spotify(id: &str) -> bool {
+    id.to_ascii_lowercase().contains("spotify")
+}
+
+/// Poll the physical key for HOLD; released before then is a tap.
+fn is_held(vk: u32) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < HOLD {
+        if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 == 0 {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    true
+}
+
+fn parse_hotkey(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+    let mut mods = HOT_KEY_MODIFIERS(0);
+    let mut vk = None;
+    for part in spec.to_ascii_lowercase().split('+').map(str::trim) {
+        match part {
+            "ctrl" | "control" => mods |= MOD_CONTROL,
+            "alt" => mods |= MOD_ALT,
+            "shift" => mods |= MOD_SHIFT,
+            "win" => mods |= MOD_WIN,
+            _ => {
+                vk = Some(match part.as_bytes() {
+                    [c @ (b'a'..=b'z' | b'0'..=b'9')] => c.to_ascii_uppercase() as u32,
+                    [b'f', ..] => {
+                        let n: u32 = part[1..].parse().ok()?;
+                        if !(1..=24).contains(&n) {
+                            return None;
+                        }
+                        0x70 + n - 1 // VK_F1..VK_F24
+                    }
+                    _ => return None,
+                })
+            }
+        }
+    }
+    vk.map(|vk| (mods, vk))
+}
+
+fn describe(what: &str, sessions: &[(String, Session)], last: &LastPlaying) {
+    let last = last.lock().unwrap();
+    let list: Vec<String> = sessions
+        .iter()
+        .map(|(id, s)| {
+            let ago = last
+                .get(id)
+                .map(|t| format!("{}s ago", t.elapsed().as_secs()))
+                .unwrap_or_else(|| "never".into());
+            format!("{id}={:?} (played {ago})", status(s).0)
+        })
+        .collect();
+    log(&format!("{what}: [{}]", list.join(", ")));
+}
+
+fn log(line: &str) {
+    static FILE: Mutex<Option<File>> = Mutex::new(None);
+    let mut file = FILE.lock().unwrap();
+    if file.is_none() {
+        let Ok(dir) = std::env::var("LOCALAPPDATA") else {
+            return;
+        };
+        let dir = std::path::Path::new(&dir).join("mico");
+        let _ = std::fs::create_dir_all(&dir);
+        // Truncated on start so it never grows without bound.
+        *file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(dir.join("mediakey.log"))
+            .ok();
+    }
+    if let Some(f) = file.as_mut() {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "{secs} {line}");
+    }
+}
+
+mod taskbar {
+    //! Hide the Windows taskbars while Zebar runs. Re-applied every few
+    //! seconds because Explorer recreates them (restart, display changes).
+
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, SW_HIDE, SW_SHOW, ShowWindow};
+    use windows::core::{PCWSTR, w};
+
+    static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+    pub fn sync() {
+        let hide = zebar_running();
+        // Hiding is re-applied every time; showing only once, on the change.
+        if hide || HIDDEN.load(Ordering::Relaxed) {
+            set(!hide);
+        }
+        HIDDEN.store(hide, Ordering::Relaxed);
+    }
+
+    fn set(show: bool) {
+        for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
+            let mut after = None;
+            loop {
+                let Ok(h) = (unsafe { FindWindowExW(None, after, class, PCWSTR::null()) }) else {
+                    break;
+                };
+                if h.is_invalid() {
+                    break;
+                }
+                unsafe {
+                    let _ = ShowWindow(h, if show { SW_SHOW } else { SW_HIDE });
+                }
+                after = Some(h);
+            }
+        }
+    }
+
+    fn zebar_running() -> bool {
+        unsafe {
+            let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+                return false;
+            };
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut ok = Process32FirstW(snap, &mut entry).is_ok();
+            let mut found = false;
+            while ok {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+                if String::from_utf16_lossy(&entry.szExeFile[..len])
+                    .eq_ignore_ascii_case("zebar.exe")
+                {
+                    found = true;
+                    break;
+                }
+                ok = Process32NextW(snap, &mut entry).is_ok();
+            }
+            let _ = windows::Win32::Foundation::CloseHandle(snap);
+            found
+        }
+    }
+}
+
+mod stash {
+    //! A last-in-first-out list of minimized windows in
+    //! %LOCALAPPDATA%\\mico\\stash, one per line: handle, whether komorebi had
+    //! it floating, and its rectangle. komorebi forgets a minimized window and
+    //! tiles it on restore, so a floating one is floated again and put back.
+    //! Handles of closed or already restored windows are skipped.
+
+    use std::os::windows::process::CommandExt;
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowRect, IsIconic, IsWindow, SW_MINIMIZE, SW_RESTORE,
+        SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    };
+
+    const KOMOREBIC: &str = r"C:\Program Files\komorebi\bin\komorebic.exe";
+
+    struct Entry {
+        hwnd: isize,
+        floating: bool,
+        rect: [i32; 4],
+    }
+
+    fn file() -> std::path::PathBuf {
+        std::path::Path::new(&std::env::var("LOCALAPPDATA").unwrap_or_default()).join("mico\\stash")
+    }
+
+    fn read() -> Vec<Entry> {
+        std::fs::read_to_string(file())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let n: Vec<i64> = l
+                    .split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                (n.len() == 6).then(|| Entry {
+                    hwnd: n[0] as isize,
+                    floating: n[1] != 0,
+                    rect: [n[2] as i32, n[3] as i32, n[4] as i32, n[5] as i32],
+                })
+            })
+            .collect()
+    }
+
+    fn write(list: &[Entry]) {
+        let text: String = list
+            .iter()
+            .map(|e| {
+                let [l, t, r, b] = e.rect;
+                format!("{} {} {l} {t} {r} {b}\n", e.hwnd, e.floating as u8)
+            })
+            .collect();
+        let _ = std::fs::write(file(), text);
+    }
+
+    fn komorebic(args: &[&str]) -> Option<Vec<u8>> {
+        std::process::Command::new(KOMOREBIC)
+            .args(args)
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .output()
+            .ok()
+            .map(|o| o.stdout)
+    }
+
+    /// Is this window in any workspace's floating layer right now?
+    fn is_floating(hwnd: isize) -> bool {
+        let Some(out) = komorebic(&["state"]) else {
+            return false;
+        };
+        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else {
+            return false;
+        };
+        let monitors = state["monitors"]["elements"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        monitors.iter().any(|m| {
+            m["workspaces"]["elements"].as_array().is_some_and(|wss| {
+                wss.iter().any(|ws| {
+                    ws["floating_windows"]["elements"]
+                        .as_array()
+                        .is_some_and(|fw| {
+                            fw.iter().any(|w| w["hwnd"].as_i64() == Some(hwnd as i64))
+                        })
+                })
+            })
+        })
+    }
+
+    pub fn push() {
+        let h = unsafe { GetForegroundWindow() };
+        if h.is_invalid() {
+            return;
+        }
+        let hwnd = h.0 as isize;
+        let mut r = RECT::default();
+        unsafe {
+            let _ = GetWindowRect(h, &mut r);
+        }
+        let mut list = read();
+        list.retain(|e| e.hwnd != hwnd);
+        list.push(Entry {
+            hwnd,
+            floating: is_floating(hwnd),
+            rect: [r.left, r.top, r.right, r.bottom],
+        });
+        write(&list);
+        unsafe {
+            let _ = ShowWindow(h, SW_MINIMIZE);
+        }
+    }
+
+    pub fn pop() {
+        let mut list = read();
+        while let Some(e) = list.pop() {
+            let h = HWND(e.hwnd as *mut _);
+            // Closed, or brought back some other way already: skip it.
+            if unsafe { !IsWindow(Some(h)).as_bool() || !IsIconic(h).as_bool() } {
+                continue;
+            }
+            restore(&e);
+            break;
+        }
+        write(&list);
+    }
+
+    fn float_file() -> std::path::PathBuf {
+        std::path::Path::new(&std::env::var("LOCALAPPDATA").unwrap_or_default())
+            .join("mico\\float-rects")
+    }
+
+    /// hwnd -> last floating rectangle, one "hwnd l t r b" per line.
+    fn float_rects() -> Vec<(isize, [i32; 4])> {
+        std::fs::read_to_string(float_file())
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let n: Vec<i64> = l
+                    .split_whitespace()
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                (n.len() == 5).then(|| {
+                    (
+                        n[0] as isize,
+                        [n[1] as i32, n[2] as i32, n[3] as i32, n[4] as i32],
+                    )
+                })
+            })
+            .collect()
+    }
+
+    pub fn toggle_float() {
+        let h = unsafe { GetForegroundWindow() };
+        if h.is_invalid() {
+            return;
+        }
+        let hwnd = h.0 as isize;
+        let mut rects = float_rects();
+        // Drop entries for windows that no longer exist.
+        rects.retain(|(x, _)| unsafe { IsWindow(Some(HWND(*x as *mut _))).as_bool() });
+        if is_floating(hwnd) {
+            let mut r = RECT::default();
+            unsafe {
+                let _ = GetWindowRect(h, &mut r);
+            }
+            rects.retain(|(x, _)| *x != hwnd);
+            rects.push((hwnd, [r.left, r.top, r.right, r.bottom]));
+            komorebic(&["toggle-float"]);
+        } else {
+            komorebic(&["toggle-float"]);
+            if let Some((_, [l, t, r, b])) = rects.iter().find(|(x, _)| *x == hwnd) {
+                // komorebi places the window first; put it back after that.
+                std::thread::sleep(Duration::from_millis(150));
+                unsafe {
+                    let _ =
+                        SetWindowPos(h, None, *l, *t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+            }
+        }
+        let text: String = rects
+            .iter()
+            .map(|(x, [l, t, r, b])| format!("{x} {l} {t} {r} {b}\n"))
+            .collect();
+        let _ = std::fs::write(float_file(), text);
+    }
+
+    /// The bar's window list: bring this window to the front, restoring it
+    /// (floating again if it was stashed that way) when it's minimized.
+    pub fn activate(hwnd: isize) {
+        let h = HWND(hwnd as *mut _);
+        if unsafe { !IsWindow(Some(h)).as_bool() } {
+            return;
+        }
+        let mut list = read();
+        if unsafe { IsIconic(h).as_bool() } {
+            if let Some(pos) = list.iter().position(|e| e.hwnd == hwnd) {
+                let e = list.remove(pos);
+                write(&list);
+                restore(&e);
+                return;
+            }
+            unsafe {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+        }
+        focus(h);
+    }
+
+    fn restore(e: &Entry) {
+        let h = HWND(e.hwnd as *mut _);
+        unsafe {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        focus(h);
+        if e.floating {
+            // Give komorebi a moment to take the window back (it tiles it),
+            // then float the focused window again unless a rule did already.
+            std::thread::sleep(Duration::from_millis(250));
+            if !is_floating(e.hwnd) {
+                komorebic(&["toggle-float"]);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let [l, t, r, b] = e.rect;
+            unsafe {
+                let _ = SetWindowPos(h, None, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+
+    /// Windows only lets the foreground process hand focus away; a process
+    /// started by a click in the bar isn't it. A synthetic Alt tap counts as
+    /// user input and lifts that lock for the next SetForegroundWindow.
+    fn focus(h: HWND) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput, VK_MENU,
+        };
+        let key = |up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_MENU,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        KEYBD_EVENT_FLAGS(0)
+                    },
+                    ..Default::default()
+                },
+            },
+        };
+        unsafe {
+            SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32);
+            let _ = SetForegroundWindow(h);
+        }
+    }
+}

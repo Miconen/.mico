@@ -1,0 +1,13 @@
+{
+  "$schema": "https://www.flowlauncher.com/schemas/plugin.schema.json",
+  "ID": "b10e0707baf14ce5862ec7b26d785af8",
+  "ActionKeyword": "m",
+  "Name": "m",
+  "Description": "Every command in ~/.mico/commands, plus quicklinks",
+  "Author": "mico",
+  "Version": "0.1.0",
+  "Language": "executable",
+  "Website": "https://github.com/Miconen/.mico",
+  "IcoPath": "icon.png",
+  "ExecuteFileName": "flow-m.exe"
+}

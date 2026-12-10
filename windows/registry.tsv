@@ -1,0 +1,28 @@
+# Windows settings as registry values, applied by `mico windows` (only when different).
+# key<TAB>name<TAB>type<TAB>value. Types: REG_DWORD (0x..), REG_SZ, REG_BINARY (hex).
+# Most appearance changes show after sign-out (or Explorer restart).
+
+# dark mode
+HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize	AppsUseLightTheme	REG_DWORD	0x0
+HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize	SystemUsesLightTheme	REG_DWORD	0x0
+
+# accent: Catppuccin Mauve #CBA6F7. Palette = 3 tints, the colour, 3 shades, Pink;
+# the *Color values are that colour/first shade as ABGR (ARGB for Colorization).
+HKCU\Control Panel\Desktop	AutoColorization	REG_SZ	0
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent	AccentPalette	REG_BINARY	EADBFC00E0CAFA00D5B8F900CBA6F700A285C6007A64940051426300F5C2E700
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent	AccentColorMenu	REG_DWORD	0xfff7a6cb
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent	StartColorMenu	REG_DWORD	0xffc685a2
+HKCU\Software\Microsoft\Windows\DWM	AccentColor	REG_DWORD	0xfff7a6cb
+HKCU\Software\Microsoft\Windows\DWM	ColorizationColor	REG_DWORD	0xc4cba6f7
+HKCU\Software\Microsoft\Windows\DWM	ColorizationAfterglow	REG_DWORD	0xc4cba6f7
+
+# Caps Lock -> F13, the window-manager modifier (windows/komorebi/whkdrc).
+# Machine-wide: needs admin (prompted) and a reboot. Layout: 8 zero bytes,
+# entry count 2 (one mapping + terminator), F13 (0x64) <- Caps (0x3A), terminator.
+HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout	Scancode Map	REG_BINARY	00000000000000000200000064003A0000000000
+
+# Zebar (the status bar) starts with Windows; its widgets come from settings.json.
+HKCU\Software\Microsoft\Windows\CurrentVersion\Run	Zebar	REG_SZ	"C:\Program Files\glzr.io\Zebar\zebar.exe"
+
+# Desktop icons hidden; `m desktop-icons` toggles them (needs Explorer restart to apply from here).
+HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	HideIcons	REG_DWORD	0x1

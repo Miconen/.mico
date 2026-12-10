@@ -1,0 +1,64 @@
+# winget package IDs, one per line. `mico windows` installs any that are missing;
+# already-installed apps are detected and skipped, however they were installed.
+# Add with: mico windows install <name>. Drift: mico windows check.
+# Anything not in winget goes in windows/README.md under "By hand".
+# `~Id` = fine if installed, never installed or reported (`mico windows check`).
+
+Git.Git
+Microsoft.WindowsTerminal
+
+# window management (komorebi/whkd config: windows/komorebi/)
+LGUG2Z.komorebi
+LGUG2Z.whkd
+# status bar (windows/zebar/); LHM serves CPU temperature to it
+glzr-io.zebar
+LibreHardwareMonitor.LibreHardwareMonitor
+
+# launcher + file search
+Flow-Launcher.Flow-Launcher
+voidtools.Everything
+
+# media (the mouse button is windows/mediakey, built from source)
+Spotify.Spotify
+# Catppuccin for Spotify: windows/spotify/
+Spicetify.Spicetify
+shinchiro.mpv
+
+# daily
+Mozilla.Firefox
+Google.Chrome
+Discord.Discord
+Notepad++.Notepad++
+7zip.7zip
+ShareX.ShareX
+WinDirStat.WinDirStat
+# folders and devices: windows/syncthing.json
+BillStewart.SyncthingWindowsSetup
+
+# games
+Valve.Steam
+EpicGames.EpicGamesLauncher
+ppy.osu
+RuneLite.RuneLite
+PathofBuildingCommunity.PathofBuildingCommunity
+SnosMe.AwakenedPoETrade
+ebkr.r2modman
+MedalB.V.Medal
+
+# creative / dev
+OBSProject.OBSStudio
+BlenderFoundation.Blender
+Audacity.Audacity
+JetBrains.IntelliJIDEA
+Unity.UnityHub
+EclipseAdoptium.Temurin.25.JDK
+Anki.Anki
+MOTU.MSeries
+
+# tolerated: installed here, deliberately not part of a fresh machine
+~FACEITLTD.FACEITClient
+# ships with Windows
+~Microsoft.Edge
+~Microsoft.OneDrive
+~Microsoft.WSL
+~Microsoft.365Copilot

@@ -1,0 +1,17 @@
+# key<TAB>url<TAB>description. {q} = the rest of the query, URL-encoded.
+# Add with: m link <key> <url> [description]
+gh	https://github.com/search?q={q}	GitHub search
+yt	https://www.youtube.com/results?search_query={q}	YouTube search
+nix	https://search.nixos.org/packages?channel=unstable&query={q}	nixpkgs search
+aur	https://aur.archlinux.org/packages?K={q}	AUR search
+aw	https://wiki.archlinux.org/index.php?search={q}	Arch wiki
+spanish	https://en.wiktionary.org/wiki/{q}#Spanish	Spanish (spanish)
+translate	https://translate.google.com/?sl=es&tl=en&text={q}&op=translate	Translate Spanish (spanish, translate)
+geoguessr	https://www.geoguessr.com/	GeoGuessr (game, geoguessr)
+runeprofile	https://www.runeprofile.com/{q}	RuneProfile (game, osrs)
+wom	https://wiseoldman.net/players/{q}	Wise Old Man (game, osrs)
+tectonic-api	https://github.com/Miconen/tectonic-api	Tectonic API (github, tectonic)
+tectonic-bot	https://github.com/Miconen/tectonic-bot	Tectonic Bot (github, tectonic)
+poewiki	https://www.poewiki.net/index.php?search={q}	PoE Wiki (poe, wiki)
+osrswiki	https://oldschool.runescape.wiki/?search={q}	OSRS Wiki (osrs, wiki)
+tectonic-web	https://github.com/Miconen/tectonic-website	Tectonic Website (github, tectonic)
