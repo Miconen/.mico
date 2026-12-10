@@ -1,0 +1,13 @@
+{
+  "$schema": "https://www.flowlauncher.com/schemas/plugin.schema.json",
+  "ID": "52ec390e0f054ca7b51102237fafa928",
+  "ActionKeyword": "*",
+  "Name": "mico quicklinks",
+  "Description": "Quicklinks and top-level m commands (ask) without a keyword",
+  "Author": "mico",
+  "Version": "0.1.0",
+  "Language": "executable",
+  "Website": "https://github.com/Miconen/.mico",
+  "IcoPath": "icon.png",
+  "ExecuteFileName": "flow-m.exe"
+}

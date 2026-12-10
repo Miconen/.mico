@@ -1,0 +1,13 @@
+{
+  "$schema": "https://www.flowlauncher.com/schemas/plugin.schema.json",
+  "ID": "a6174fde960a4ea094862db310e8d09b",
+  "ActionKeyword": "spotify",
+  "Name": "Spotify playlists",
+  "Description": "Your Spotify playlists (from m spotify sync); Enter plays one",
+  "Author": "mico",
+  "Version": "0.1.0",
+  "Language": "executable",
+  "Website": "https://github.com/Miconen/.mico",
+  "IcoPath": "app-spotify-playing.png",
+  "ExecuteFileName": "flow-m.exe"
+}

@@ -1,5 +1,6 @@
 {
   config,
+  lib,
   ...
 }:
 {
@@ -27,11 +28,11 @@
         maxFolderConcurrency = 1;
       };
 
-      # Device IDs are public keys.
-      devices = {
-        phone.id = "3A5SBCS-TY35O3C-NZS6Q2S-RHUP5IV-KIAAQ5E-HOVWHZT-NMUHPDV-D3FY7Q5";
-        desktop.id = "MZMZAS4-VKZ3IBN-2OKTMZM-2ROYXPW-BU53VSU-FNNSOJM-YIPCG6Q-FUCPLQ3";
-      };
+      # Device IDs are public keys. Shared with the Windows side
+      # (windows/syncthing.json); every device but this one.
+      devices = lib.mapAttrs (_: id: { inherit id; }) (
+        removeAttrs (lib.importJSON ../config/syncthing/devices.json) [ "laptop" ]
+      );
 
       # trashcan versioning only protects against deletions made by OTHER devices.
       folders = {

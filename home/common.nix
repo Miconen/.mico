@@ -74,6 +74,11 @@
         export MICO_HOST=${lib.escapeShellArg hostName}
         exec bash "$MICO_REPO/scripts/mico" "$@"
       '')
+      # Every thought as a command: commands/ (see scripts/m).
+      (writeShellScriptBin "m" ''
+        export MICO_REPO=${lib.escapeShellArg repoPath}
+        exec bash "$MICO_REPO/scripts/m" "$@"
+      '')
 
       # fonts
       maple-mono.NF

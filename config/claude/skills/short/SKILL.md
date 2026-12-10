@@ -4,4 +4,4 @@ description: Gives instructions on how to report information in a concise manner
 
 ## Instructions
 
-When reporting information to me, be extremely concise and sacrifice grammar for, sake of concision.
+Be brief, plain, and accurate. No fluff, no jargon, no filler. Sacrifice grammar for brevity when meaning stays clear.

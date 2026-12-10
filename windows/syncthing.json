@@ -1,0 +1,20 @@
+{
+  "//": "Applied by `mico windows` over Syncthing's REST API. Device names refer to config/syncthing/devices.json; this machine is 'desktop' and is added to every folder automatically. Folders not listed here are reported, never removed.",
+  "folders": {
+    "shared": {
+      "label": "shared",
+      "path": "D:\\Sync",
+      "devices": ["laptop", "phone"]
+    },
+    "9k12r-z4x5t": {
+      "label": "DCIM",
+      "path": "D:\\Pictures\\Phone\\DCIM",
+      "devices": ["phone"]
+    },
+    "v6prs-acvre": {
+      "label": "Pictures",
+      "path": "D:\\Pictures\\Phone\\Pictures",
+      "devices": ["phone"]
+    }
+  }
+}

@@ -17,6 +17,8 @@ mico install             open packages/ in nvim
 mico install mesa        add to packages/common.txt, then bootstrap
 mico check               report pacman drift, change nothing
 mico lint                format and lint this repo
+mico windows             WSL: Windows apps and configs (windows/README.md)
+m                        every thought as a command (see "m" below)
 ```
 
 `hms` still works. It is just `mico switch`.
@@ -98,6 +100,11 @@ mico update                 # flake.lock + switch
 mico bootstrap              # pacman/AUR + the rest of machine setup
 mico check                  # did you pacman -S something and forget?
 mico lint                   # before a push, or whenever
+```
+
+```bash
+capture mico windows --dry-run  # run it, show output, copy "$ cmd" + output
+make |& capture                 # or pipe into it
 ```
 
 `mico switch` prints a package diff, syntax-checks `~/.zshrc`, then execs zsh.
@@ -194,6 +201,39 @@ it makes loopback-only servers (Vite) unreachable from Windows browsers.
 
 **Prompt glyphs are tofu.** Restart kitty. It already has Maple Mono NF.
 
+## m: every thought as a command
+
+`commands/` is a folder of small scripts; each file is a command, each line of
+`commands/links.tsv` a quicklink. Same names in the terminal and in Flow
+Launcher on Windows (`m` keyword).
+
+```
+m                              pick one (fzf)
+m install vlc                  run one
+m gh flow plugin               quicklink: {q} in the URL = the rest
+m new pomodoro 25 min timer    make one: template, then the editor
+m new --ai pomodoro ...        same, but claude/opencode writes it ($MICO_AI)
+m link yt 'https://youtube.com/results?search_query={q}' YouTube
+m idea pause spotify in 30m    capture now, build later (commands/IDEAS.md)
+m friend Aki Tokyo             add to the bar clock's hover (commands/friends.local, not committed)
+m edit install                 open it
+```
+
+A command file's first comment line is its description. Optional `# args:`
+shows a hint, `# run: background` runs it from the launcher without a window.
+In Flow, text that matches nothing offers "save idea" and "make it a command".
+
+AI is optional. `--ai` (and the launcher's "let it write it") only appears when
+a tool can actually run: claude logged in with a paid plan or API key, else
+opencode with a stored credential. `MICO_AI=off` hides it. If the AI fails or
+writes nothing, you land in the editor anyway.
+
+## Windows
+
+The Windows side (komorebi, the media button, winget apps) lives in
+`windows/` and is applied from WSL with `mico windows`. See
+[windows/README.md](windows/README.md).
+
 ## Layout
 
 ```
@@ -204,5 +244,7 @@ home/                zsh, git, tools, packages
 hosts/               arch.nix, wsl.nix
 packages/            pacman and AUR lists
 config/              zellij, kitty, bat, podman, claude skills
+windows/             Windows: winget apps, komorebi, mediakey, Flow plugin
+commands/            m: one file per command, links.tsv for quicklinks
 .config/nvim         neovim
 ```

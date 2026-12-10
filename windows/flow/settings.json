@@ -1,0 +1,16 @@
+{
+  "//": "Merged into %APPDATA%\\FlowLauncher\\Settings\\Settings.json by `mico windows` (Flow is stopped for it, since it rewrites the file on exit). Only these keys are managed; change anything else in Flow's UI. CustomPluginHotkeys: Ctrl+Alt+Shift+F9 opens `m players `; mediakey presses it when the media button is held.",
+  "Hotkey": "LWin",
+  "SelectNextItemHotkey2": "Ctrl + N",
+  "SelectPrevItemHotkey2": "Ctrl + P",
+  "Theme": "Catppuccin Mocha",
+  "IgnoreHotkeysOnFullscreen": true,
+  "StartFlowLauncherOnSystemStartup": true,
+  "HideOnStartup": true,
+  "CustomPluginHotkeys": [
+    {
+      "Hotkey": "Ctrl + Alt + Shift + F9",
+      "ActionKeyword": "m players "
+    }
+  ]
+}

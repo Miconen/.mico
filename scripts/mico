@@ -29,6 +29,10 @@ mico - this machine
   mico install [pkgs...]   add to a list, then bootstrap
   mico check               pacman vs the lists, read-only
   mico lint                format and lint this repo
+  mico windows             WSL: winget apps, Windows configs, mediakey
+  mico windows install X   WSL: find X in winget, declare it, install it
+  mico windows check       WSL: Windows apps vs windows/packages.txt
+  mico windows upgrade     WSL: winget upgrade --all
 
   CLI tool:       pkgconf   then mico switch
   system package: mico install mesa
@@ -172,6 +176,14 @@ check)
 lint)
   shift
   exec "$REPO/ci/lint.sh" "$@"
+  ;;
+windows)
+  shift
+  [[ $HOST == wsl ]] || {
+    printf 'mico windows only runs inside WSL\n' >&2
+    exit 1
+  }
+  exec "$REPO/scripts/windows.sh" "$@"
   ;;
 *)
   printf 'unknown command: %s\n\n' "$1" >&2

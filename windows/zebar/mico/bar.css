@@ -1,0 +1,84 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; }
+body {
+  color: var(--fg);
+  font: 13px "Maple Mono NF", "CaskaydiaCove Nerd Font", "Segoe UI", monospace;
+  user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+.bar {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--surface);
+}
+.left, .right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.right { justify-content: flex-end; }
+/* When space runs out the tray gives way first; stats and clock never do. */
+.stats, #weather, .clock { flex-shrink: 0; }
+.tray { flex-shrink: 1; min-width: 0; overflow: hidden; }
+
+/* Workspaces: the key you press is the label (Caps + y u i o p). */
+.ws {
+  min-width: 26px; height: 22px; padding: 0 8px; border-radius: 6px;
+  color: var(--muted);
+}
+.ws.busy { color: var(--fg); }
+.ws.focused { background: var(--accent); color: var(--bg); font-weight: 600; }
+.ws:hover:not(.focused) { background: var(--surface); }
+.workspaces { display: flex; gap: 4px; }
+
+/* Windows: app glyphs; the focused one also shows its title. */
+.windows { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.win { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 6px; border-radius: 6px; color: var(--fg); }
+.win:hover { background: var(--surface); }
+.win.focused { background: var(--surface); }
+.win.focused .glyph { color: var(--accent); }
+.win.min { color: var(--muted); }
+.wtitle { white-space: nowrap; }
+.sep { color: var(--surface); padding: 0 4px; }
+
+/* Media */
+.media { display: flex; align-items: center; gap: 8px; max-width: 34vw; }
+.media .app { color: var(--accent); margin-right: 4px; }
+.media .app.spotify { color: var(--ok); }
+.media .app.youtube { color: var(--hot); }
+.media .title {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 26vw;
+}
+.media .title:hover { color: var(--accent); }
+.media .ctl { width: 22px; height: 22px; border-radius: 6px; }
+.media .ctl:hover { background: var(--surface); }
+.media .more { color: var(--muted); font-size: 11px; }
+.paused .title { color: var(--muted); }
+.media .volume { color: var(--muted); white-space: pre; cursor: ns-resize; padding: 0 4px; border-radius: 6px; }
+.media .volume:hover { background: var(--surface); color: var(--fg); }
+
+/* Stats: value colour follows the temperature, label stays muted. */
+.stats { display: flex; gap: 10px; font-variant-numeric: tabular-nums; }
+.stat { white-space: pre; }
+.stat .label { color: var(--muted); margin-right: 3px; }
+/* Nerd Font icons draw wider than a cell and run into the text after them. */
+.stat .label.icon { margin-right: 6px; }
+.warn { color: var(--warn); }
+.hot { color: var(--hot); }
+.low { color: var(--hot); }
+
+.tray { display: flex; gap: 4px; align-items: center; }
+.tray img { width: 16px; height: 16px; display: block; }
+.tray button { padding: 3px; border-radius: 4px; }
+.tray button:hover { background: var(--surface); }
+.tray .tray-more { color: var(--muted); padding: 0 4px; }
+
+/* Clock: a pill like the workspace buttons, so it stands out. */
+.clock {
+  font-variant-numeric: tabular-nums; white-space: pre;
+  height: 22px; line-height: 22px; padding: 0 10px; border-radius: 6px;
+  background: var(--surface); color: var(--fg); cursor: pointer;
+}
+.clock:hover { background: var(--accent); color: var(--bg); }

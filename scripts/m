@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+#
+# m - every thought as a command. Each file in commands/ is one command; each
+# line of commands/links.tsv is one quicklink. Same names in the terminal and
+# in the launcher (Flow: `m <name> <args>`).
+#
+#   m                   pick one with fzf
+#   m <name> [args...]  run it
+#   m new <name> [what it should do]   make one (template + editor)
+#   m link <key> <url>  add a quicklink ({q} = the rest of the query)
+#   m idea <text>       capture a thought for later (commands/IDEAS.md)
+#
+# A command file starts with comment lines, read by m and the launcher:
+#   # Install a Windows app and add it to the repo   <- first one: description
+#   # args: <app name>                               <- optional, shown as a hint
+#   # run: background                                <- launcher: no window
+#   # top: yes                                       <- Flow: works without `m`
+# Quicklinks always work without `m` too (`yt cats`).
+# .sh runs in bash here; .ps1 runs in Windows PowerShell.
+set -euo pipefail
+
+REPO="${MICO_REPO:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)}"
+DIR="$REPO/commands"
+LINKS="$DIR/links.tsv"
+export MICO_REPO="$REPO"
+
+die() {
+  printf 'm: %s\n' "$*" >&2
+  exit 1
+}
+
+# One header field from a command file: desc, args, run or top.
+meta() {
+  local file="$1" want="$2" line key
+  while IFS= read -r line; do
+    [[ $line == '#!'* ]] && continue
+    [[ $line == '#'* ]] || break
+    line="${line#\#}"
+    line="${line# }"
+    [[ -z $line ]] && continue
+    if [[ $line =~ ^(args|run|top):[[:space:]]*(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      [[ $key == "$want" ]] && printf '%s' "${BASH_REMATCH[2]}" && return 0
+    elif [[ $want == desc ]]; then
+      printf '%s' "$line"
+      return 0
+    fi
+  done <"$file"
+}
+
+# name <TAB> kind <TAB> args <TAB> run <TAB> description <TAB> target <TAB> top
+list() {
+  local f name
+  for f in "$DIR"/*.sh "$DIR"/*.ps1; do
+    [[ -f $f ]] || continue
+    name="$(basename "$f")"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${name%.*}" "${name##*.}" \
+      "$(meta "$f" args)" "$(meta "$f" run)" "$(meta "$f" desc)" "$f" "$(meta "$f" top)"
+  done
+  [[ -f $LINKS ]] || return 0
+  local key url desc
+  while IFS=$'\t' read -r key url desc; do
+    [[ -z $key || $key == '#'* ]] && continue
+    local args=""
+    [[ $url == *'{q}'* ]] && args="<query>"
+    printf '%s\tlink\t%s\t\t%s\t%s\tyes\n' "$key" "$args" "${desc:-$url}" "$url"
+  done <"$LINKS"
+}
+
+urlencode() { jq -rn --arg s "$1" '$s | @uri'; }
+
+open_url() {
+  if command -v xdg-open >/dev/null; then
+    xdg-open "$1" >/dev/null 2>&1 &
+    disown
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
+run() {
+  local name="$1"
+  shift
+  local row
+  row="$(list | awk -F'\t' -v n="$name" 'tolower($1) == tolower(n) { print; exit }')"
+  [[ -n $row ]] || die "no command '$name' (m new $name)"
+  local kind target
+  kind="$(cut -f2 <<<"$row")"
+  target="$(cut -f6 <<<"$row")"
+  case "$kind" in
+  sh) bash "$target" "$@" ;;
+  ps1)
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
+      -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$target")" "$@"
+    ;;
+  link) open_url "${target//\{q\}/$(urlencode "$*")}" ;;
+  esac
+}
+
+# The launcher reads this instead of WSL's filesystem on every keystroke.
+# Rebuilt only when something in commands/ is newer than it; --force always.
+index() {
+  [[ -n ${WSL_DISTRO_NAME:-} ]] || return 0
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/mico/localappdata" local_w out ai=""
+  if [[ -s $cache ]]; then
+    local_w="$(<"$cache")"
+  else
+    local_w="$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')"
+    [[ $local_w == ?:\\* ]] || return 0
+    mkdir -p "$(dirname "$cache")"
+    printf '%s' "$local_w" >"$cache"
+  fi
+  out="$(wslpath -u "$local_w")/mico/commands.json"
+  # Also hourly: a login or subscription can change without any file changing.
+  if [[ ${1:-} != --force && -f $out ]] \
+    && [[ -z "$(find "$DIR" -newer "$out" -print -quit)" ]] \
+    && [[ -z "$(find "$out" -mmin +60 -print -quit)" ]]; then
+    return 0
+  fi
+  ai="$(ai_tool)" || ai=""
+  mkdir -p "$(dirname "$out")"
+  list | jq -R -s --arg distro "$WSL_DISTRO_NAME" --arg ai "$ai" '
+    {
+      distro: $distro,
+      ai: (if $ai == "" then null else $ai end),
+      commands: [split("\n")[] | select(length > 0) | split("\t")
+        | {name: .[0], kind: .[1], args: .[2], run: .[3], desc: .[4], url: (if .[1] == "link" then .[5] else null end), top: (.[6] == "yes")}]
+    }' >"$out.new"
+  mv "$out.new" "$out"
+
+  # Friends for the bar clock's hover (commands/friends.local, never committed).
+  local friends="$DIR/friends.local"
+  if [[ -f $friends ]]; then
+    grep -v '^#' "$friends" | jq -R -s '[split("\n")[] | select(length > 0) | split("\t") | {name: .[0], city: .[1], zone: .[2], lat: (.[3] // "" | tonumber? // null), lon: (.[4] // "" | tonumber? // null)}]'
+  else
+    echo '[]'
+  fi >"$(dirname "$out")/friends.json"
+}
+
+# MICO_AI picks the tools to try, in order (default: claude opencode; "off"
+# for none). Being installed is not enough: claude stays installed after a
+# subscription lapses, so each one has to show it can actually run.
+ai_tool() {
+  local t
+  for t in ${MICO_AI:-claude opencode}; do
+    command -v "$t" >/dev/null && ai_usable "$t" && printf '%s' "$t" && return 0
+  done
+  return 1
+}
+
+ai_usable() {
+  case "$1" in
+  off | none) return 1 ;;
+  # A claude.ai login without a paid plan can't run Claude Code; an API key can.
+  claude)
+    timeout -k 2 10 claude auth status </dev/null 2>/dev/null | jq -e '
+      .loggedIn == true and (
+        .authMethod != "claude.ai"
+        or ((.subscriptionType // "") | IN("", "free", "none") | not)
+      )' >/dev/null
+    ;;
+  opencode) timeout -k 2 10 opencode auth list </dev/null 2>/dev/null | grep -qw stored ;;
+  *) return 0 ;;
+  esac
+}
+
+pick() {
+  command -v fzf >/dev/null || die "no fzf; m <name> instead"
+  local row name args input
+  row="$(list | fzf --delimiter='\t' --with-nth=1,3,5 --prompt='m> ' \
+    --preview='cat {6} 2>/dev/null || echo {6}' --preview-window=down,50%)" || exit 0
+  name="$(cut -f1 <<<"$row")"
+  args="$(cut -f3 <<<"$row")"
+  input=""
+  [[ -n $args ]] && read -r -e -p "m $name $args: " input
+  # Word-split like the launcher does.
+  # shellcheck disable=SC2086
+  run "$name" $input
+}
+
+case "${1:-}" in
+"") pick ;;
+-h | --help) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+--list) list ;;
+--index) index --force ;;
+--ai-tool) ai_tool ;;
+# From the launcher: keep the window until Enter so output can be read.
+--wait)
+  shift
+  status=0
+  run "$@" || status=$?
+  index || true
+  if ((status)); then
+    read -r -p $'\n'"failed (exit $status) - Enter to close" _
+  else
+    read -r -p $'\n'"done - Enter to close" _
+  fi
+  exit "$status"
+  ;;
+*)
+  status=0
+  run "$@" || status=$?
+  index || true
+  exit "$status"
+  ;;
+esac

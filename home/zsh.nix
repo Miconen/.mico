@@ -190,6 +190,33 @@ in
           _mico_zellij_tab_name
         fi
 
+        # capture: run a command, show its output, and copy "$ command" + output
+        # (ANSI stripped, exit code if it failed) for pasting somewhere.
+        #   capture mico windows --dry-run
+        #   anything |& capture
+        capture() {
+          local tmp text cmd st=0
+          tmp="$(mktemp)"
+          if (( $# )); then
+            cmd="$*"
+            { eval "$cmd"; print -r -- $? >"$tmp.st" } 2>&1 | tee "$tmp"
+            st="$(<"$tmp.st")"
+            text="\$ $cmd"$'\n'"$(<"$tmp")"
+            (( st )) && text+=$'\n'"[exit $st]"
+          else
+            tee "$tmp"
+            text="$(<"$tmp")"
+          fi
+          rm -f "$tmp" "$tmp.st"
+          text="$(print -r -- "$text" | sed -E 's/\x1b\[[0-9;?]*[ -\/]*[@-~]//g; s/\r//g')"
+          if (( $+commands[pbcopy] )); then print -rn -- "$text" | pbcopy
+          elif (( $+commands[wl-copy] )); then print -rn -- "$text" | wl-copy
+          else print -u2 "capture: no clipboard tool"; return 1
+          fi
+          print -u2 -- "-- copied $(print -r -- "$text" | wc -l) lines"
+          return "$st"
+        }
+
         # fzf-tab requires the native menu off.
         zstyle ':completion:*' menu no
         zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
