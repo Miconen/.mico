@@ -172,7 +172,13 @@ isn't usable.
 
 ## Media button
 
-`mediakey.exe` listens for Ctrl+Alt+Shift+F12, which the mouse sends.
+`mediakey.exe` listens for Ctrl+Alt+Shift+F12, which the mouse sends. It uses a
+keyboard hook rather than a registered hotkey, so it works over games that read
+the keyboard directly (Skyrim), and the game never sees the F12. The mouse's
+other button (Ctrl+Alt+Shift+F11) is kept from the game the same way and turned
+into Ctrl+Alt+Shift+F24, Discord's mute keybind: no game does anything with F24.
+With Caps held, the two buttons step through the main monitor's workspaces
+instead: side button 1 (F11) next, side button 2 (F12) previous.
 
 ```
 tap    something playing          -> pause it
@@ -221,10 +227,21 @@ is running) on workspace u.
 
 komorebi pins its monitor numbers to the displays (`display_index_preferences`,
 by device ID): 0 the main one (workspaces y u i o p), 1 the right one,
-2 the left one. Discord opens on the right, Firefox (every new window) on the
-left, Spotify on `p`; each only where it first opens, so moving it later
-sticks. On another PC the IDs won't match; `komorebic monitor-information`
+2 the left one. Discord opens on the right and Spotify on `p`; each only where
+it first opens, so moving it later sticks. Firefox has no such rule: it would
+also pull every tab dragged out to another monitor back to the left one, and
+komorebi leaves a window it moves that way hidden in an empty tile. On another PC the IDs won't match; `komorebic monitor-information`
 lists the right ones.
+
+## Firefox profiles
+
+Firefox opens without asking for a profile (the switcher's "show when Firefox
+opens" is off), and goes to the main one (`*.default-release`). Other profiles
+in the switcher (Miu) make themselves the default whenever they start, so
+`mediakey` sets it back each time a new Firefox window appears
+(`mediakey firefox-default` does it once). It also retiles shortly after: Firefox
+ignores komorebi's first move while it starts, and would otherwise sit on top of
+the window it was tiled next to.
 
 ## Default apps
 
@@ -262,7 +279,7 @@ Logitech software runs. Set once with [OpenMouse](https://control.openmouse.app)
 
 ```
 DPI            800
-side button 1  Ctrl+Alt+Shift+F11   Discord mute (set the same in Discord)
+side button 1  Ctrl+Alt+Shift+F11   Discord mute (mediakey turns it into F24)
 side button 2  Ctrl+Alt+Shift+F12   mediakey
 ```
 
@@ -270,7 +287,8 @@ Map the buttons to the keys, not to G HUB's built-in "Play/Pause". That sends th
 normal media key, which the browser grabs. Then uninstall G HUB and the old
 Logitech Gaming Software.
 
-**Discord.** Settings > Keybinds > Toggle Mute > press side button 1.
+**Discord.** Settings > Keybinds > Toggle Mute > press side button 1 (with
+mediakey running, Discord records Ctrl+Alt+Shift+F24).
 
 **Flow Launcher.** Quicklinks (`yt cats`, `spanish hola`) and commands with
 `# top: yes` (like `ask`) work without the `m` keyword. Uninstall Raycast. Flow's hotkey (Win tap), Ctrl+N/P

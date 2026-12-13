@@ -45,7 +45,19 @@
       "kind": "Path",
       "id": "\\Battle.net\\",
       "matching_strategy": "Contains"
-    }
+    },
+    [
+      {
+        "kind": "Title",
+        "id": "Validating Nexus Connection",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Exe",
+        "id": "ModOrganizer.exe",
+        "matching_strategy": "Equals"
+      }
+    ]
   ],
   "floating_applications": [
     {
@@ -82,7 +94,31 @@
       "kind": "Exe",
       "id": "qView.exe",
       "matching_strategy": "Equals"
-    }
+    },
+    [
+      {
+        "kind": "Title",
+        "id": "ModOrganizer",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Exe",
+        "id": "ModOrganizer.exe",
+        "matching_strategy": "Equals"
+      }
+    ],
+    [
+      {
+        "kind": "Title",
+        "id": "skse64_loader.exe",
+        "matching_strategy": "Contains"
+      },
+      {
+        "kind": "Exe",
+        "id": "WindowsTerminal.exe",
+        "matching_strategy": "Equals"
+      }
+    ]
   ],
   "display_index_preferences": {
     "0": "DEL41D9-5&a9e89a6&0&UID33025",
@@ -140,14 +176,7 @@
       "workspaces": [
         {
           "name": "left",
-          "layout": "BSP",
-          "initial_workspace_rules": [
-            {
-              "kind": "Exe",
-              "id": "firefox.exe",
-              "matching_strategy": "Equals"
-            }
-          ]
+          "layout": "BSP"
         }
       ]
     }

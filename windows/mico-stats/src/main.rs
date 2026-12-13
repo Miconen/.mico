@@ -60,6 +60,7 @@ fn stats(gpu: Option<Value>) -> Value {
         "cpuTemp": cpu_temp(),
         "mouse": hidpp::battery(),
         "minimized": windows_list::minimized(),
+        "alive": windows_list::alive(),
         "volumes": audio::volumes(),
         "friends": friends(),
     })
@@ -446,7 +447,14 @@ mod windows_list {
     };
     use windows::core::{BOOL, PWSTR};
 
-    pub fn minimized() -> Vec<Value> {
+    /// Every top-level window that exists. komorebi sometimes keeps a window
+    /// after its app has quit (a browser closed while hidden): the bar leaves
+    /// out any window not in this list.
+    pub fn alive() -> Vec<isize> {
+        all().into_iter().map(|h| h.0 as isize).collect()
+    }
+
+    fn all() -> Vec<HWND> {
         let mut found: Vec<HWND> = Vec::new();
         unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
             let list = unsafe { &mut *(l.0 as *mut Vec<HWND>) };
@@ -457,6 +465,10 @@ mod windows_list {
             let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize));
         }
         found
+    }
+
+    pub fn minimized() -> Vec<Value> {
+        all()
             .into_iter()
             .filter_map(|h| unsafe {
                 if !IsWindowVisible(h).as_bool() || !IsIconic(h).as_bool() {

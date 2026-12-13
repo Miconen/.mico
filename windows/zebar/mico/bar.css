@@ -48,6 +48,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .media .app { color: var(--accent); margin-right: 4px; }
 .media .app.spotify { color: var(--ok); }
 .media .app.youtube { color: var(--hot); }
+.media .app.twitch { color: #cba6f7; }
 .media .title {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 26vw;
 }

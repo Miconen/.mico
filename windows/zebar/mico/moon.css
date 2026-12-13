@@ -27,7 +27,7 @@ body { position: relative; font-family: "Maple Mono NF", "Segoe UI", monospace; 
 .big { font-size: 64px; font-weight: 700; line-height: 1; }
 .cond { font-size: 22px; font-weight: 600; display: flex; gap: 12px; align-items: baseline; }
 .small { font-size: 17px; color: #b4befe; white-space: pre; }
-.day { display: grid; grid-template-columns: 4ch 2.5ch 9ch; gap: 14px; font-size: 22px; font-weight: 600; align-items: baseline; }
+.day { display: grid; grid-template-columns: 4ch 2.5ch max-content; white-space: nowrap; gap: 14px; font-size: 22px; font-weight: 600; align-items: baseline; }
 .day .lo { color: #b4befe; font-weight: 400; }
 
 /* Now playing under the moon; the equalizer bounces only while playing. */

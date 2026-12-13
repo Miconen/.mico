@@ -38,6 +38,7 @@ export function watchPlayers(zebar, binDir, onChange) {
       sessionId: p.id,
       title: p.title,
       artist: p.artist,
+      site: p.site,
       isPlaying: p.state === 'playing',
     }));
     onChange({ allSessions, currentSession: allSessions.find(s => s.isPlaying) ?? allSessions[0] ?? null });

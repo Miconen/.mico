@@ -14,6 +14,8 @@
 //!
 //! While Zebar (the status bar) runs, it also keeps the Windows taskbar hidden
 //! on every monitor; if Zebar is gone, the taskbar comes back.
+//! And it lifts the bar back above a fullscreen game (Skyrim) once something
+//! that isn't fullscreen comes to the front.
 //!
 //! One-shot commands, used by the Flow plugin (windows/flow-m):
 //!   mediakey players                         sessions as JSON
@@ -27,6 +29,8 @@
 //!                                            restore the last one stashed
 //!   mediakey float                           toggle floating, remembering the
 //!                                            floating size across a tile
+//!   mediakey firefox-default                 plain Firefox launches open the
+//!                                            main profile again (see firefox)
 //!   mediakey activate <hwnd>                 focus a window, restoring it if
 //!                                            minimized (the bar's window list)
 //!   mediakey control <action> [app] [title]  toggle | next | previous on one
@@ -54,8 +58,8 @@ use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
-    KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
-    RegisterHotKey, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_F9, VK_F11, VK_F12, VK_MENU, VK_SHIFT,
+    KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, SendInput, VIRTUAL_KEY,
+    VK_CONTROL, VK_F9, VK_F11, VK_F12, VK_F24, VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -71,6 +75,9 @@ const POLL: Duration = Duration::from_millis(500);
 /// A tap this soon after the previous one's release makes a double/triple tap.
 const MULTI_TAP: Duration = Duration::from_millis(350);
 const DEFAULT_HOTKEY: &str = "ctrl+alt+shift+f12";
+/// Discord's toggle-mute keybind is Ctrl+Alt+Shift+F24: a key no keyboard
+/// has, so a game that gets it does nothing with it.
+const DISCORD_MUTE: VIRTUAL_KEY = VK_F24;
 
 type LastPlaying = Arc<Mutex<HashMap<String, Instant>>>;
 
@@ -105,6 +112,10 @@ fn main() {
         // size and place it had before it was tiled.
         Some("float") => {
             stash::toggle_float();
+            return;
+        }
+        Some("firefox-default") => {
+            firefox::pin_default_profile();
             return;
         }
         Some("activate") => {
@@ -159,11 +170,13 @@ fn main() {
         return;
     };
 
-    unsafe {
-        if let Err(e) = RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk) {
-            log(&format!("RegisterHotKey({spec}) failed, is it taken? {e}"));
-            return;
-        }
+    // A keyboard hook, not RegisterHotKey: games that read the keyboard
+    // through DirectInput (Skyrim) keep registered hotkeys from firing, and
+    // get the keys themselves. The hook sees the press first and keeps it
+    // from the focused window.
+    if let Err(e) = hook::start(mods, vk, VK_F11.0 as u32) {
+        log(&format!("keyboard hook for {spec} failed: {e}"));
+        return;
     }
     log(&format!("listening on {spec}"));
 
@@ -182,7 +195,7 @@ fn main() {
         if msg.message != WM_HOTKEY {
             continue;
         }
-        if is_held(vk) {
+        if is_held() {
             log("hold: opening the players picker");
             open_picker();
             taps = 0;
@@ -194,8 +207,8 @@ fn main() {
             } else {
                 // Second tap: wait out the window first, so a third tap goes
                 // straight to "previous" without a moment of the next song.
-                settle(vk);
-                taps = if third_tap(vk) { 3 } else { 2 };
+                settle();
+                taps = if third_tap() { 3 } else { 2 };
                 multi_tap(taps, &last)
             };
             if let Err(e) = result {
@@ -205,14 +218,14 @@ fn main() {
                 taps = 0;
             }
         }
-        settle(vk);
+        settle();
         // Measured from the release, so a slow press still counts.
         last_tap = Some(Instant::now());
     }
 }
 
 /// After a second tap: does a third arrive within the multi-tap window?
-fn third_tap(vk: u32) -> bool {
+fn third_tap() -> bool {
     let deadline = Instant::now() + MULTI_TAP;
     let mut msg = MSG::default();
     while Instant::now() < deadline {
@@ -220,7 +233,7 @@ fn third_tap(vk: u32) -> bool {
             return true;
         }
         // A press whose hotkey message hasn't been queued yet.
-        if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+        if hook::held() {
             return true;
         }
         thread::sleep(Duration::from_millis(10));
@@ -275,8 +288,8 @@ fn multi_tap(taps: u32, last: &LastPlaying) -> Result<()> {
 /// repeating the key, and after the picker's injected F9 a repeat no longer
 /// counts as one, so it would arrive as a fresh press. Wait for the release,
 /// then drop whatever queued up meanwhile.
-fn settle(vk: u32) {
-    while unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0 {
+fn settle() {
+    while hook::held() {
         thread::sleep(Duration::from_millis(15));
     }
     let mut msg = MSG::default();
@@ -535,12 +548,14 @@ fn players_json() -> String {
                 Status::Stopped => "stopped",
                 _ => "idle",
             };
+            let site = site::of(&title, &artist).unwrap_or_default();
             format!(
-                "{{\"id\":{},\"app\":{},\"title\":{},\"artist\":{},\"state\":\"{state}\"}}",
+                "{{\"id\":{},\"app\":{},\"title\":{},\"artist\":{},\"site\":{},\"state\":\"{state}\"}}",
                 json_str(id),
                 json_str(&app_name(id)),
                 json_str(&title),
-                json_str(&artist)
+                json_str(&artist),
+                json_str(&site)
             )
         })
         .collect();
@@ -630,8 +645,9 @@ fn control(action: &str, id: &str, title: &str) -> Result<()> {
         return Ok(());
     }
     if action == "discord-mute" {
-        // Discord's toggle-mute keybind, same as the mouse's other side button.
-        press_combo(VK_F11);
+        // Discord's toggle-mute keybind (see hook: the mouse's other side
+        // button becomes the same press).
+        press_combo(DISCORD_MUTE);
         return Ok(());
     }
     let sessions = list_sessions()?;
@@ -668,8 +684,25 @@ fn control(action: &str, id: &str, title: &str) -> Result<()> {
     Ok(())
 }
 
+/// One manager per thread, kept for the process's life. Requesting a new one
+/// on every poll made the Now Playing service (NPSMSvc's svchost) leak
+/// handles and memory and burn CPU, which showed up as system-wide stutter.
+fn manager() -> Result<Manager> {
+    thread_local! {
+        static MANAGER: std::cell::RefCell<Option<Manager>> = const { std::cell::RefCell::new(None) };
+    }
+    MANAGER.with(|m| {
+        if let Some(m) = m.borrow().as_ref() {
+            return Ok(m.clone());
+        }
+        let new = Manager::RequestAsync()?.join()?;
+        *m.borrow_mut() = Some(new.clone());
+        Ok(new)
+    })
+}
+
 fn list_sessions() -> Result<Vec<(String, Session)>> {
-    let manager = Manager::RequestAsync()?.join()?;
+    let manager = manager()?;
     let mut out = Vec::new();
     for s in manager.GetSessions()? {
         let id = s.SourceAppUserModelId()?.to_string_lossy();
@@ -689,10 +722,10 @@ fn is_spotify(id: &str) -> bool {
 }
 
 /// Poll the physical key for HOLD; released before then is a tap.
-fn is_held(vk: u32) -> bool {
+fn is_held() -> bool {
     let start = Instant::now();
     while start.elapsed() < HOLD {
-        if unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 == 0 {
+        if !hook::held() {
             return false;
         }
         thread::sleep(Duration::from_millis(15));
@@ -838,7 +871,8 @@ mod taskbar {
 }
 
 mod stash {
-    //! A last-in-first-out list of minimized windows in
+    //! A last-in-first-out list of minimized windows (Caps+n, and any other
+    //! minimize while the mediakey daemon runs) in
     //! %LOCALAPPDATA%\\mico\\stash, one per line: handle, whether komorebi had
     //! it floating, and its rectangle. komorebi forgets a minimized window and
     //! tiles it on restore, so a floating one is floated again and put back.
@@ -894,7 +928,7 @@ mod stash {
         let _ = std::fs::write(file(), text);
     }
 
-    fn komorebic(args: &[&str]) -> Option<Vec<u8>> {
+    pub(super) fn komorebic(args: &[&str]) -> Option<Vec<u8>> {
         std::process::Command::new(KOMOREBIC)
             .args(args)
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
@@ -949,6 +983,96 @@ mod stash {
         unsafe {
             let _ = ShowWindow(h, SW_MINIMIZE);
         }
+    }
+
+    /// Windows minimized some other way (the title bar's button, Win+Down)
+    /// go on the list too, so Caps+Shift+n brings them back. One that was
+    /// floating comes back tiled unless a rule floats it: by the time the
+    /// event arrives komorebi has already let go of it.
+    pub fn watch_minimize() {
+        use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongW,
+            IsWindowVisible, WINEVENT_OUTOFCONTEXT, WS_EX_TOOLWINDOW,
+        };
+        unsafe extern "system" fn on_minimize(
+            _: HWINEVENTHOOK,
+            _: u32,
+            h: HWND,
+            object: i32,
+            child: i32,
+            _: u32,
+            _: u32,
+        ) {
+            let top = unsafe {
+                object == 0
+                    && child == 0
+                    && GetAncestor(h, GA_ROOT) == h
+                    && IsWindowVisible(h).as_bool()
+                    && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0
+            };
+            if top {
+                let hwnd = h.0 as isize;
+                std::thread::spawn(move || record(hwnd));
+            }
+        }
+        // A restore by Alt+Tab or the taskbar: Windows sends the focus
+        // change before the restore, while the window still sits at the
+        // minimized position (-32000), and komorebi tiles it mid-animation,
+        // so the monitor it lands on isn't laid out again. Retile once the
+        // restore has settled.
+        unsafe extern "system" fn on_restore(
+            _: HWINEVENTHOOK,
+            _: u32,
+            h: HWND,
+            object: i32,
+            child: i32,
+            _: u32,
+            _: u32,
+        ) {
+            let top = unsafe { object == 0 && child == 0 && GetAncestor(h, GA_ROOT) == h };
+            if top {
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(300));
+                    komorebic(&["retile"]);
+                });
+            }
+        }
+        unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MINIMIZESTART,
+                None,
+                Some(on_minimize),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            SetWinEventHook(
+                EVENT_SYSTEM_MINIMIZEEND,
+                EVENT_SYSTEM_MINIMIZEEND,
+                None,
+                Some(on_restore),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+        }
+    }
+
+    fn record(hwnd: isize) {
+        let mut list = read();
+        // Caps+n (push) wrote it already, with its floating state.
+        if list.last().is_some_and(|e| e.hwnd == hwnd) {
+            return;
+        }
+        list.retain(|e| e.hwnd != hwnd);
+        list.push(Entry {
+            hwnd,
+            floating: false,
+            rect: [0; 4],
+        });
+        write(&list);
     }
 
     pub fn pop() {
@@ -1093,6 +1217,573 @@ mod stash {
         unsafe {
             SendInput(&[key(false), key(true)], size_of::<INPUT>() as i32);
             let _ = SetForegroundWindow(h);
+        }
+    }
+}
+
+/// The mouse's side buttons, watched with a low-level keyboard hook. The hook
+/// runs on its own thread so it answers at once even while a tap is being
+/// handled (a slow hook stalls every keypress, and Windows drops one that is
+/// too slow). With the modifiers held:
+///   trigger (the media button)  WM_HOTKEY to the main thread
+///   mute (the other button)     Discord's mute keybind (DISCORD_MUTE) instead
+/// With Caps (F13, the WM key) also held, they step through the main
+/// monitor's workspaces instead: mute -> next, trigger -> previous.
+/// Either key's down and up are swallowed, so the focused window (a game)
+/// never sees them; the modifiers go through untouched. The trigger's state is
+/// tracked here, since swallowed keys never reach GetAsyncKeyState.
+mod hook {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
+        VIRTUAL_KEY, VK_CONTROL, VK_F13, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, MSG, PM_NOREMOVE,
+        PeekMessageW, PostThreadMessageW, SetWindowsHookExW, WH_KEYBOARD_LL, WM_HOTKEY, WM_USER,
+    };
+    use windows::core::Result;
+
+    static TRIGGER: AtomicU32 = AtomicU32::new(0);
+    static MUTE: AtomicU32 = AtomicU32::new(0);
+    static MUTE_DOWN: AtomicBool = AtomicBool::new(false);
+    static CAPS: AtomicBool = AtomicBool::new(false);
+    /// A key whose press went to a workspace step: its release is swallowed too.
+    static STEPPED: AtomicU32 = AtomicU32::new(0);
+    static MODS: AtomicU32 = AtomicU32::new(0);
+    static MAIN: AtomicU32 = AtomicU32::new(0);
+    static DOWN: AtomicBool = AtomicBool::new(false);
+
+    /// Is the button down right now?
+    pub fn held() -> bool {
+        DOWN.load(SeqCst)
+    }
+
+    /// Install the hook; WM_HOTKEY goes to the calling thread's queue.
+    pub fn start(mods: HOT_KEY_MODIFIERS, vk: u32, mute: u32) -> Result<()> {
+        TRIGGER.store(vk, SeqCst);
+        MUTE.store(mute, SeqCst);
+        MODS.store(mods.0, SeqCst);
+        MAIN.store(unsafe { GetCurrentThreadId() }, SeqCst);
+        // Make sure this thread has a message queue to post to.
+        unsafe {
+            let mut msg = MSG::default();
+            let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let hook = GetModuleHandleW(None)
+                .and_then(|m| SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), Some(m.into()), 0));
+            let ok = hook.is_ok();
+            let _ = tx.send(hook.map(|_| ()));
+            if ok {
+                super::stash::watch_minimize();
+                super::bar::watch_foreground();
+                super::firefox::watch();
+                // The hooks are called from this thread's message loop.
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            }
+        });
+        rx.recv().unwrap_or(Ok(()))
+    }
+
+    fn down(vk: VIRTUAL_KEY) -> bool {
+        unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 }
+    }
+
+    fn mods_held() -> bool {
+        let m = HOT_KEY_MODIFIERS(MODS.load(SeqCst));
+        (!m.contains(MOD_CONTROL) || down(VK_CONTROL))
+            && (!m.contains(MOD_ALT) || down(VK_MENU))
+            && (!m.contains(MOD_SHIFT) || down(VK_SHIFT))
+            && (!m.contains(MOD_WIN) || down(VK_LWIN) || down(VK_RWIN))
+    }
+
+    /// Previous / next workspace on monitor 0, the only one with several.
+    fn step_workspace(next: bool) {
+        use std::os::windows::process::CommandExt;
+        let run = |args: &[&str]| {
+            let _ = std::process::Command::new(r"C:\Program Files\komorebi\bin\komorebic.exe")
+                .args(args)
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .status();
+        };
+        run(&["focus-monitor", "0"]);
+        run(&["cycle-workspace", if next { "next" } else { "previous" }]);
+    }
+
+    unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+            let up = k.flags.contains(LLKHF_UP);
+            if k.vkCode == VK_F13.0 as u32 {
+                CAPS.store(!up, SeqCst);
+            }
+            let (mute, trigger) = (MUTE.load(SeqCst), TRIGGER.load(SeqCst));
+            if k.vkCode == mute || k.vkCode == trigger {
+                if up && STEPPED.load(SeqCst) == k.vkCode {
+                    STEPPED.store(0, SeqCst);
+                    return LRESULT(1);
+                }
+                let free = !MUTE_DOWN.load(SeqCst) && !DOWN.load(SeqCst);
+                if !up && free && CAPS.load(SeqCst) && mods_held() {
+                    if STEPPED.swap(k.vkCode, SeqCst) != k.vkCode {
+                        let next = k.vkCode == mute;
+                        std::thread::spawn(move || step_workspace(next));
+                    }
+                    return LRESULT(1);
+                }
+            }
+            if k.vkCode == MUTE.load(SeqCst) {
+                if k.flags.contains(LLKHF_UP) {
+                    if MUTE_DOWN.swap(false, SeqCst) {
+                        return LRESULT(1);
+                    }
+                } else if MUTE_DOWN.load(SeqCst) {
+                    return LRESULT(1);
+                } else if mods_held() {
+                    MUTE_DOWN.store(true, SeqCst);
+                    // Not from inside the hook: the press takes a moment.
+                    std::thread::spawn(|| super::press_combo(super::DISCORD_MUTE));
+                    return LRESULT(1);
+                }
+            } else if k.vkCode == TRIGGER.load(SeqCst) {
+                if k.flags.contains(LLKHF_UP) {
+                    if DOWN.swap(false, SeqCst) {
+                        return LRESULT(1);
+                    }
+                } else if DOWN.load(SeqCst) {
+                    // Key repeat while held.
+                    return LRESULT(1);
+                } else if mods_held() {
+                    DOWN.store(true, SeqCst);
+                    unsafe {
+                        let _ = PostThreadMessageW(MAIN.load(SeqCst), WM_HOTKEY, WPARAM(1), LPARAM(0));
+                    }
+                    return LRESULT(1);
+                }
+            }
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+}
+
+/// Keeps the status bar above windows that aren't fullscreen. The bar is an
+/// ordinary window, not always-on-top, so a borderless game (Skyrim) covers
+/// it, and stays over it after an alt-tab since komorebi doesn't manage the
+/// game. Whenever a window that isn't fullscreen comes to the front, the bars
+/// are raised above everything that isn't always-on-top; a fullscreen one is
+/// left alone, so the bar never covers a game or a fullscreen video.
+mod bar {
+    //! Keeps each monitor's Zebar bar above ordinary windows, except behind a
+    //! window that covers that monitor (fullscreen, or maximized by
+    //! double-clicking its title bar) until it stops covering it. Focus on
+    //! another monitor leaves this one's bar alone.
+    //!
+    //! Windows' own maximize also goes through komorebi: komorebi doesn't know
+    //! about it and puts the window back in its tile the next time it gets
+    //! focus, so a maximize becomes komorebic toggle-maximize, and so does
+    //! the restore after it.
+
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Mutex;
+
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, FindWindowExW, GetForegroundWindow,
+        GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsZoomed, OBJID_WINDOW, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WINEVENT_OUTOFCONTEXT,
+    };
+    use windows::core::w;
+
+    /// Monitor -> the window its bar is behind.
+    static UNDER: Mutex<Option<HashMap<isize, isize>>> = Mutex::new(None);
+    /// Windows last seen maximized.
+    static ZOOMED: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
+
+    pub fn watch_foreground() {
+        unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            // Fires for every window move and every cursor move; on_event
+            // drops all but the windows it cares about.
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_event),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+        }
+    }
+
+    fn monitor_of(h: HWND) -> isize {
+        unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize }
+    }
+
+    /// Does this window cover its whole monitor (or is it maximized)?
+    fn covers(h: HWND) -> bool {
+        unsafe {
+            if IsZoomed(h).as_bool() {
+                return true;
+            }
+            let mut r = RECT::default();
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            GetWindowRect(h, &mut r).is_ok()
+                && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi)
+                    .as_bool()
+                && r.left <= mi.rcMonitor.left
+                && r.top <= mi.rcMonitor.top
+                && r.right >= mi.rcMonitor.right
+                && r.bottom >= mi.rcMonitor.bottom
+        }
+    }
+
+    /// The bar on this monitor (one bar window per monitor, all titled alike).
+    fn bar_on(monitor: isize) -> Option<HWND> {
+        let mut seen = Vec::new();
+        while let Ok(b) =
+            unsafe { FindWindowExW(None, seen.last().copied(), None, w!("Zebar - mico / bar")) }
+        {
+            if seen.contains(&b) {
+                break;
+            }
+            if monitor_of(b) == monitor {
+                return Some(b);
+            }
+            seen.push(b);
+        }
+        None
+    }
+
+    fn place(monitor: isize, under: Option<HWND>) {
+        let Some(b) = bar_on(monitor) else { return };
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        unsafe {
+            match under {
+                // Just behind the window covering the monitor.
+                Some(h) => {
+                    let _ = SetWindowPos(b, Some(h), 0, 0, 0, 0, flags);
+                }
+                // HWND_TOP alone doesn't move another process's window above
+                // the rest; always-on-top and then not does, leaving it first
+                // of the ordinary windows.
+                None => {
+                    let _ = SetWindowPos(b, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+                    let _ = SetWindowPos(b, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+                }
+            }
+        }
+    }
+
+    /// komorebi's own maximize for a window Windows just maximized, and its
+    /// restore for one Windows just restored.
+    fn sync_komorebi(h: isize, zoomed: bool) {
+        let Some(out) = super::stash::komorebic(&["state"]) else { return };
+        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else { return };
+        let is_h = |w: &serde_json::Value| w["hwnd"].as_i64() == Some(h as i64);
+        let (mut tiled, mut maximized) = (false, false);
+        for m in state["monitors"]["elements"].as_array().into_iter().flatten() {
+            for ws in m["workspaces"]["elements"].as_array().into_iter().flatten() {
+                maximized |= is_h(&ws["maximized_window"]);
+                for c in ws["containers"]["elements"].as_array().into_iter().flatten() {
+                    tiled |= c["windows"]["elements"]
+                        .as_array()
+                        .is_some_and(|ws| ws.iter().any(is_h));
+                }
+            }
+        }
+        if (zoomed && tiled && !maximized) || (!zoomed && maximized) {
+            super::log(&format!(
+                "{} {h} through komorebi",
+                if zoomed { "maximize" } else { "restore" }
+            ));
+            super::stash::komorebic(&["toggle-maximize"]);
+        }
+    }
+
+    unsafe extern "system" fn on_event(
+        _: HWINEVENTHOOK,
+        event: u32,
+        h: HWND,
+        object: i32,
+        child: i32,
+        _: u32,
+        _: u32,
+    ) {
+        if h.is_invalid() {
+            return;
+        }
+        let key = h.0 as isize;
+        let focused = h == unsafe { GetForegroundWindow() };
+        let mut under = UNDER.lock().unwrap();
+        let under = under.get_or_insert_default();
+        if event == EVENT_OBJECT_LOCATIONCHANGE {
+            if object != OBJID_WINDOW.0 || child != 0 {
+                return;
+            }
+            // Moves of other windows matter only for one a bar is behind
+            // (restored or closed while another window has focus).
+            if !focused && !under.values().any(|&u| u == key) {
+                return;
+            }
+            if focused {
+                let zoomed = unsafe { IsZoomed(h) }.as_bool();
+                let mut set = ZOOMED.lock().unwrap();
+                let set = set.get_or_insert_default();
+                let was = set.contains(&key);
+                if zoomed != was {
+                    if zoomed {
+                        set.insert(key);
+                    } else {
+                        set.remove(&key);
+                    }
+                    std::thread::spawn(move || sync_komorebi(key, zoomed));
+                }
+            }
+        }
+        let monitor = monitor_of(h);
+        // A bar this window was covering, on a monitor it has left.
+        if let Some((&m, _)) = under.iter().find(|&(&m, &u)| u == key && m != monitor) {
+            under.remove(&m);
+            place(m, None);
+        }
+        if covers(h) {
+            if under.get(&monitor) != Some(&key) {
+                under.insert(monitor, key);
+                place(monitor, Some(h));
+            }
+        } else if under.get(&monitor) == Some(&key)
+            || (event == EVENT_SYSTEM_FOREGROUND && focused)
+        {
+            under.remove(&monitor);
+            place(monitor, None);
+        }
+    }
+}
+
+/// Firefox ignores where komorebi puts a window it is still starting up: the
+/// first window of a launch keeps its saved spot, on top of whatever komorebi
+/// tiled there (the terminal, say), while komorebi thinks both are in place.
+/// A retile once the window has settled puts it in its tile. Runs for each new
+/// Firefox window the first time it comes to the front.
+///
+/// It also keeps plain launches on the main profile. Any profile started from
+/// the profile group (Miu, from the profile menu or a script) makes itself the
+/// group's default, so the next plain launch would open it. The main profile
+/// is the one Firefox created, named *.default-release.
+/// Which site a browser's media session is on. Sessions don't say; the tab
+/// playing it usually is the window's active tab, whose title ends in the site
+/// ("feyy - Twitch — Miu — Mozilla Firefox", "Song - YouTube — Mozilla
+/// Firefox"). Twitch puts the channel in the title and the stream title in the
+/// session, so the artist is tried too.
+mod site {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowTextW, IsWindowVisible,
+    };
+    use windows::core::BOOL;
+
+    fn browser_titles() -> Vec<String> {
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+            let out = unsafe { &mut *(l.0 as *mut Vec<String>) };
+            unsafe {
+                if !IsWindowVisible(h).as_bool() {
+                    return true.into();
+                }
+                let mut class = [0u16; 64];
+                let n = GetClassNameW(h, &mut class) as usize;
+                if String::from_utf16_lossy(&class[..n]) != "MozillaWindowClass" {
+                    return true.into();
+                }
+                let mut buf = [0u16; 512];
+                let n = GetWindowTextW(h, &mut buf) as usize;
+                if n > 0 {
+                    out.push(String::from_utf16_lossy(&buf[..n]));
+                }
+            }
+            true.into()
+        }
+        let mut out: Vec<String> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut _ as isize));
+        }
+        out
+    }
+
+    /// The page title with " — <profile> — Mozilla Firefox" taken off.
+    fn page(title: &str) -> &str {
+        let t = title.strip_suffix("Mozilla Firefox").unwrap_or(title);
+        let t = t.trim_end_matches([' ', '—', '-']);
+        // A profile name (" — Miu") sits between the page and the browser.
+        match t.rsplit_once(" — ") {
+            Some((p, profile)) if !profile.contains(" - ") && p.contains(" - ") => p,
+            _ => t,
+        }
+    }
+
+    pub fn of(title: &str, artist: &str) -> Option<String> {
+        let titles = browser_titles();
+        let hit = [title, artist]
+            .into_iter()
+            .filter(|k| k.chars().count() >= 3)
+            .find_map(|k| titles.iter().find(|t| t.contains(k)))?;
+        let site = page(hit).rsplit_once(" - ")?.1.trim();
+        // A site name, not the rest of a page title ("Fansly - Start Interacting…").
+        let short = !site.is_empty() && site.len() <= 20 && site.split_whitespace().count() <= 2;
+        short.then(|| site.to_string())
+    }
+}
+
+mod firefox {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_FOREGROUND, GetClassNameW, WINEVENT_OUTOFCONTEXT,
+    };
+
+    static SEEN: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
+
+    pub fn watch() {
+        unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(on_foreground),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+        }
+    }
+
+    fn retile() {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new(r"C:\Program Files\komorebi\bin\komorebic.exe")
+            .arg("retile")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+    }
+
+    /// Point profiles.ini (the group's profile) and installs.ini back at the
+    /// *.default-release profile when another one took over.
+    pub fn pin_default_profile() {
+        let Ok(appdata) = std::env::var("APPDATA") else { return };
+        let dir = std::path::Path::new(&appdata).join(r"Mozilla\Firefox");
+        let Some(main) = std::fs::read_dir(dir.join("Profiles")).ok().and_then(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .find(|n| n.ends_with(".default-release"))
+        }) else {
+            return;
+        };
+        let main = format!("Profiles/{main}");
+        for file in ["profiles.ini", "installs.ini"] {
+            let path = dir.join(file);
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let mut out = String::new();
+            let mut section = String::new();
+            let mut changed = false;
+            for line in text.lines() {
+                if line.starts_with('[') {
+                    section = line.to_string();
+                }
+                // The install's default (installs.ini, and profiles.ini's
+                // [Install...]) and the group's entry (the profile with a
+                // StoreID); never the other profiles listed.
+                let key = if line.starts_with("Default=") { "Default=" } else { "Path=" };
+                let fix = line.starts_with(key)
+                    && line[key.len()..].starts_with("Profiles/")
+                    && line[key.len()..] != main
+                    && if key == "Path=" {
+                        group_section(&text, &section)
+                    } else {
+                        file == "installs.ini" || section.starts_with("[Install")
+                    };
+                if fix {
+                    out.push_str(&format!("{key}{main}"));
+                    changed = true;
+                } else {
+                    out.push_str(line);
+                }
+                out.push_str("\r\n");
+            }
+            if changed {
+                let _ = std::fs::write(&path, out);
+            }
+        }
+    }
+
+    fn group_section(text: &str, header: &str) -> bool {
+        let mut inside = false;
+        for line in text.lines() {
+            if line.starts_with('[') {
+                inside = line == header;
+            } else if inside && line.starts_with("StoreID=") {
+                return true;
+            }
+        }
+        false
+    }
+
+    unsafe extern "system" fn on_foreground(
+        _: HWINEVENTHOOK,
+        _: u32,
+        h: HWND,
+        _: i32,
+        _: i32,
+        _: u32,
+        _: u32,
+    ) {
+        if h.is_invalid() {
+            return;
+        }
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(h, &mut buf) } as usize;
+        if String::from_utf16_lossy(&buf[..n]) != "MozillaWindowClass" {
+            return;
+        }
+        let new = SEEN
+            .lock()
+            .map(|mut s| s.get_or_insert_with(HashSet::new).insert(h.0 as isize))
+            .unwrap_or(false);
+        if new {
+            std::thread::spawn(|| {
+                // komorebi takes the window on its first title change, then
+                // Firefox finishes placing it; once more for a slow start.
+                for wait in [1500, 3000] {
+                    std::thread::sleep(Duration::from_millis(wait));
+                    retile();
+                    // Firefox writes its profile files while starting.
+                    pin_default_profile();
+                }
+            });
         }
     }
 }

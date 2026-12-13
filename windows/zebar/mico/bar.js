@@ -27,9 +27,13 @@ const ICON = {
 };
 // What the bar shows for a media session. Zebar's sessionId is the app's id
 // ("Spotify.exe", "308046B0AF4A39CB" = Firefox, "Chrome", "MSEdge"). Browsers
-// don't say which site is playing; here it's YouTube in practice, so browser
-// media is labelled YouTube and the full title goes in the tooltip.
+// don't say which site is playing; mediakey finds it from the window title
+// (site), else it's just "Browser". The full title goes in the tooltip.
 const BROWSERS = /308046B0AF4A39CB|firefox|chrome|msedge|edge/i;
+const SITES = {
+  youtube: { glyph: '\u{F05C3}', cls: 'youtube' },
+  twitch: { glyph: '\u{F0543}', cls: 'twitch' },
+};
 function mediaLabel(s) {
   const id = s.sessionId ?? '';
   const full = [s.title, s.artist].filter(Boolean).join(' \u2014 ');
@@ -37,7 +41,9 @@ function mediaLabel(s) {
     return { glyph: '\u{F1BC}', cls: 'spotify', text: [s.artist, s.title].filter(Boolean).join(' \u2014 '), full };
   }
   if (BROWSERS.test(id)) {
-    return { glyph: '\u{F05C3}', cls: 'youtube', text: 'YouTube', full };
+    const site = s.site || 'Browser';
+    const known = SITES[site.toLowerCase()] ?? { glyph: '\u{F059F}', cls: '' };
+    return { ...known, text: site, full };
   }
   return { glyph: '\u{F075A}', cls: '', text: full || 'Unknown', full };
 }
@@ -128,6 +134,10 @@ function windowButton(w, { focused = false, minimized = false } = {}) {
   );
 }
 
+// komorebi can hold on to a window whose app already quit; mico-stats lists
+// the windows that exist (hw.alive), and the bar leaves out the rest.
+const exists = w => !hw.alive || hw.alive.includes(w.hwnd);
+
 function renderWindows(k) {
   const box = $('windows');
   const mon = k?.currentMonitor;
@@ -136,11 +146,11 @@ function renderWindows(k) {
   if (ws) {
     const containers = ws.monocleContainer ? [ws.monocleContainer] : ws.tilingContainers;
     containers.forEach((c, i) =>
-      c.windows.forEach(w =>
+      c.windows.filter(exists).forEach(w =>
         parts.push(windowButton(w, { focused: !ws.monocleContainer && i === ws.focusedContainerIndex })),
       ),
     );
-    ws.floatingWindows.forEach(w => parts.push(windowButton(w)));
+    ws.floatingWindows.filter(exists).forEach(w => parts.push(windowButton(w)));
   }
   // Minimized windows: komorebi forgets those, mico-stats lists them.
   const minimized = hw.minimized ?? [];
@@ -241,25 +251,73 @@ const HIDDEN_TRAY = [
   /windows security|defender/i,
 ];
 let showHiddenTray = false;
+// Icons hidden by their image (iconHash) too: an icon can come back without a
+// tooltip (after Zebar restarts, apps re-add theirs bare), and Ctrl+click
+// hides or unhides one by hand. Kept per machine in localStorage; the bar
+// still works without it.
+const TRAY_KEY = 'mico.tray';
+let trayHashes = { hidden: [], shown: [] };
+// Each monitor's bar is its own page: read again on every render, and redraw
+// when another bar changes it.
+function loadTray() {
+  try {
+    trayHashes = { hidden: [], shown: [], ...JSON.parse(localStorage.getItem(TRAY_KEY) ?? '{}') };
+  } catch {}
+}
+loadTray();
+window.addEventListener('storage', e => {
+  if (e.key === TRAY_KEY) render();
+});
+function saveTray() {
+  try {
+    localStorage.setItem(TRAY_KEY, JSON.stringify(trayHashes));
+  } catch {}
+}
 // Windows' own volume icon; its tooltip names the output device and level.
 const SPEAKER_TRAY = /speakers|headphones|headset|volume|kaiutin|\d+\s*%/i;
+
+function trayHidden(icon) {
+  const h = icon.iconHash;
+  if (h && trayHashes.shown.includes(h)) return false;
+  if (h && trayHashes.hidden.includes(h)) return true;
+  const byTip = HIDDEN_TRAY.some(re => re.test(icon.tooltip ?? ''));
+  // Remember it, for when it comes back without its tooltip.
+  if (byTip && h) {
+    trayHashes.hidden.push(h);
+    saveTray();
+  }
+  return byTip;
+}
+
+function toggleTray(icon) {
+  const h = icon.iconHash;
+  if (!h) return;
+  const hide = !trayHidden(icon);
+  trayHashes.hidden = trayHashes.hidden.filter(x => x !== h);
+  trayHashes.shown = trayHashes.shown.filter(x => x !== h);
+  (hide ? trayHashes.hidden : trayHashes.shown).push(h);
+  saveTray();
+  render();
+}
 
 function renderTray(systray) {
   const box = $('tray');
   if (!systray) return box.replaceChildren();
-  const hidden = icon => HIDDEN_TRAY.some(re => re.test(icon.tooltip ?? ''));
-  const icons = systray.icons.filter(icon => showHiddenTray || !hidden(icon));
-  const anyHidden = systray.icons.some(hidden);
+  loadTray();
+  const icons = systray.icons.filter(icon => showHiddenTray || !trayHidden(icon));
+  const anyHidden = systray.icons.some(trayHidden);
   box.replaceChildren(
     ...icons.map(icon =>
       el(
         'button',
         {
-          title: icon.tooltip,
+          title: `${icon.tooltip ?? ''}\nCtrl+click: ${trayHidden(icon) ? 'show in the bar' : 'hide behind \u2026'}`.trim(),
           // The speaker icon opens the per-app volume mixer instead of
           // Windows' small volume flyout.
-          onclick: () =>
-            SPEAKER_TRAY.test(icon.tooltip ?? '')
+          onclick: e =>
+            e.ctrlKey
+              ? toggleTray(icon)
+              : SPEAKER_TRAY.test(icon.tooltip ?? '')
               ? zebar.shellExec('C:/Windows/System32/SndVol.exe', '')
               : systray.onLeftClick(icon.id),
           oncontextmenu: e => {

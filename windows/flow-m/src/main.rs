@@ -355,7 +355,7 @@ fn top_query(q: &str) -> Vec<Value> {
         v["IcoPath"] = json!("playing.png");
         return vec![v];
     }
-    // "mute": Discord's toggle-mute keybind (Ctrl+Alt+Shift+F11).
+    // "mute": Discord's toggle-mute keybind (Ctrl+Alt+Shift+F24).
     if rest.is_empty() && f.len() >= 2 && "mute".starts_with(&f) {
         let mut v = item(
             "Mute / unmute Discord",
