@@ -499,6 +499,18 @@ else
   ok "mico-signin.ps1 (re-tile, terminal on u at sign-in)"
   ((DRY)) || { mkdir -p "$(dirname "$signin_dst")"; printf '%s\n' "$signin_src" >"$signin_dst"; }
 fi
+steam_dst="$WIN_LOCAL/mico/bin/mico-steam-shortcuts.ps1"
+if [[ -f $steam_dst ]] && cmp -s "$WIN/startup/steam-shortcuts.ps1" "$steam_dst"; then
+  skip "mico-steam-shortcuts.ps1 up to date"
+else
+  ok "mico-steam-shortcuts.ps1 (Start Menu shortcuts for Steam games)"
+  ((DRY)) || cp "$WIN/startup/steam-shortcuts.ps1" "$steam_dst"
+fi
+if ((DRY)); then
+  (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/steam-shortcuts.ps1")" -DryRun </dev/null) | tr -d '\r'
+else
+  (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/steam-shortcuts.ps1")" </dev/null) | tr -d '\r'
+fi
 signin_cmd="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$LOCALAPPDATA_W\\mico\\bin\\mico-signin.ps1\""
 if [[ "$("$REG" query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v mico-signin 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ    //p')" == "$signin_cmd" ]]; then
   skip "mico-signin at sign-in"

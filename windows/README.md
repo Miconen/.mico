@@ -83,8 +83,10 @@ Windows; a Win tap opens Flow.
 ```
 Caps+h/j/k/l        focus            Caps+Shift+h/j/k/l   move
 Caps+y/u/i/o/p      workspace 1-5    Caps+Shift+y..p      send to workspace
-Win+Tab             next workspace   Win+Shift+Tab        previous workspace
+Caps+1..5           workspace 1-5    Caps+Shift+1..5      send to workspace
+Caps/Win+Tab        next workspace   Caps/Win+Shift+Tab   previous workspace
 Caps+Enter          terminal         Caps+Shift+Enter     promote to main
+Caps+e              Explorer
 Caps+q              close            Caps+w               float
 Caps+m              monocle          Caps++ / Caps+-      resize (Ctrl: vertical)
 Caps+n              stash window     Caps+Shift+n         bring the last one back
@@ -100,6 +102,9 @@ Caps+?              cheatsheet (komorebi's shortcuts overlay, read from whkdrc)
 **Games.** Anything under `steamapps\common`, `Epic Games`, `Riot Games` or
 `Battle.net` is ignored entirely (`ignore_rules` in komorebi.json). A game
 somewhere else that gets resized: Caps+Shift+Backspace, then add its path to the rules.
+A workspace's windows go in front of a game together: focus one of them over
+the game and mediakey brings the rest of that workspace up behind it, so none
+stays hidden under the game. Alt-tab to the game covers them all again.
 Mouse-follows-focus is off; focus-follows-mouse is not used.
 
 komorebi and whkd are free for personal use only. Not on a work machine
@@ -220,8 +225,16 @@ instantly.
 ## Sign-in
 
 `startup/signin.ps1` (Run key `mico-signin`) waits for komorebi, re-tiles
-the apps that started before it, and opens Windows Terminal (Arch, so WSL
+the apps that started before it, focuses Discord once so it is not left
+hidden in its tile, and opens Windows Terminal (Arch, so WSL
 is running) on workspace u.
+
+`startup/steam-shortcuts.ps1` (also run at sign-in and by `mico windows`)
+keeps `Start Menu\Programs\Steam games` in sync with installed Steam games,
+so Flow finds them: one `steam://rungameid` shortcut per game Steam made no
+shortcut for, removed again on uninstall. Steam's own game shortcuts for
+uninstalled games are removed too. Nothing is removed while a library drive
+is missing. `-DryRun` shows what it would change.
 
 ## Monitors
 

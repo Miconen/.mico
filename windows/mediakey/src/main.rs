@@ -1284,6 +1284,7 @@ mod hook {
                 super::stash::watch_minimize();
                 super::bar::watch_foreground();
                 super::firefox::watch();
+                super::group::watch();
                 // The hooks are called from this thread's message loop.
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
@@ -1440,7 +1441,7 @@ mod bar {
     }
 
     /// Does this window cover its whole monitor (or is it maximized)?
-    fn covers(h: HWND) -> bool {
+    pub(super) fn covers(h: HWND) -> bool {
         unsafe {
             if IsZoomed(h).as_bool() {
                 return true;
@@ -1580,6 +1581,158 @@ mod bar {
             under.remove(&monitor);
             place(monitor, None);
         }
+    }
+}
+
+/// komorebi's windows go in front of a game together. The game isn't
+/// managed, but it still has its place in the stacking order: focus one tiled
+/// window over it and the rest of the layout stays behind the game, so that
+/// window looks alone in half the screen. Whenever a window of a workspace
+/// comes to the front over a game, the workspace's other windows come up just
+/// behind it. Alt-tabbing to the game puts it over all of them again.
+mod group {
+    use std::time::Duration;
+
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EVENT_SYSTEM_FOREGROUND, GW_HWNDNEXT, GetClassNameW, GetForegroundWindow, GetWindow,
+        IsIconic, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+        WINEVENT_OUTOFCONTEXT,
+    };
+
+    pub fn watch() {
+        unsafe {
+            SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(on_foreground),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+        }
+    }
+
+    fn monitor_of(h: HWND) -> isize {
+        unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize }
+    }
+
+    /// Visible windows below this one on its monitor that cover the monitor.
+    /// Cloaked windows (other workspaces) and the desktop are left out.
+    fn covering_below(h: HWND) -> Vec<isize> {
+        let monitor = monitor_of(h);
+        let mut found = Vec::new();
+        let mut next = unsafe { GetWindow(h, GW_HWNDNEXT) };
+        while let Ok(w) = next {
+            next = unsafe { GetWindow(w, GW_HWNDNEXT) };
+            if unsafe { !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() } {
+                continue;
+            }
+            let mut cloaked = 0u32;
+            let is_cloaked = unsafe {
+                DwmGetWindowAttribute(
+                    w,
+                    DWMWA_CLOAKED,
+                    &mut cloaked as *mut u32 as *mut _,
+                    size_of::<u32>() as u32,
+                )
+            }
+            .is_ok()
+                && cloaked != 0;
+            let mut buf = [0u16; 32];
+            let n = unsafe { GetClassNameW(w, &mut buf) } as usize;
+            let desktop = matches!(
+                String::from_utf16_lossy(&buf[..n]).as_str(),
+                "Progman" | "WorkerW"
+            );
+            if !is_cloaked && !desktop && monitor_of(w) == monitor && super::bar::covers(w) {
+                found.push(w.0 as isize);
+            }
+        }
+        found
+    }
+
+    /// Every window komorebi has in this workspace: tiled (all of a stack),
+    /// monocle, maximized and floating.
+    fn workspace_windows(ws: &serde_json::Value) -> Vec<isize> {
+        let mut out = Vec::new();
+        let mut add = |w: &serde_json::Value| {
+            if let Some(h) = w["hwnd"].as_i64() {
+                out.push(h as isize);
+            }
+        };
+        for c in ws["containers"]["elements"].as_array().into_iter().flatten() {
+            c["windows"]["elements"].as_array().into_iter().flatten().for_each(&mut add);
+        }
+        ws["monocle_container"]["windows"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .for_each(&mut add);
+        add(&ws["maximized_window"]);
+        ws["floating_windows"]["elements"].as_array().into_iter().flatten().for_each(&mut add);
+        out
+    }
+
+    fn raise_group(h: HWND, games: Vec<isize>) {
+        let key = h.0 as isize;
+        let Some(out) = super::stash::komorebic(&["state"]) else { return };
+        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else { return };
+        let workspaces: Vec<Vec<isize>> = state["monitors"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|m| m["workspaces"]["elements"].as_array().into_iter().flatten())
+            .map(workspace_windows)
+            .collect();
+        // A covering window komorebi manages (one it maximized) isn't a game.
+        let managed = |x: isize| workspaces.iter().any(|ws| ws.contains(&x));
+        if !games.iter().any(|&g| !managed(g)) {
+            return;
+        }
+        let Some(group) = workspaces.iter().find(|ws| ws.contains(&key)) else { return };
+        // Focus may have moved on while komorebic ran.
+        if unsafe { GetForegroundWindow() } != h {
+            return;
+        }
+        super::log(&format!("{key} over a game: raising its {} workspace windows", group.len()));
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        for &w in group.iter().filter(|&&w| w != key) {
+            // Just behind the focused window, so it stays on top.
+            unsafe {
+                let _ = SetWindowPos(HWND(w as *mut _), Some(h), 0, 0, 0, 0, flags);
+            }
+        }
+    }
+
+    unsafe extern "system" fn on_foreground(
+        _: HWINEVENTHOOK,
+        _: u32,
+        h: HWND,
+        _: i32,
+        _: i32,
+        _: u32,
+        _: u32,
+    ) {
+        if h.is_invalid() {
+            return;
+        }
+        // Cheap check first: komorebic state only when something covers the
+        // monitor below the new foreground window.
+        let games = covering_below(h);
+        if games.is_empty() {
+            return;
+        }
+        let key = h.0 as isize;
+        std::thread::spawn(move || {
+            // Let komorebi finish its own focus handling first.
+            std::thread::sleep(Duration::from_millis(50));
+            raise_group(HWND(key as *mut _), games);
+        });
     }
 }
 
