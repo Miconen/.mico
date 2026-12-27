@@ -1,5 +1,5 @@
 {
-  "//": "Merged into %APPDATA%\\FlowLauncher\\Settings\\Settings.json by `mico windows` (Flow is stopped for it, since it rewrites the file on exit). Only these keys are managed; change anything else in Flow's UI. CustomPluginHotkeys: Ctrl+Alt+Shift+F9 opens `m players `; mediakey presses it when the media button is held.",
+  "//": "Merged into %APPDATA%\\FlowLauncher\\Settings\\Settings.json by `mico windows` (Flow is stopped for it, since it rewrites the file on exit). Only these keys are managed; change anything else in Flow's UI. CustomPluginHotkeys: Ctrl+Alt+Shift+F9 opens `m players `; mediakey presses it when the media button is held. PluginSettings: Explorer's file search needs `f ` (not on every search); its own Settings.json gets the same from flow/plugins/.",
   "Hotkey": "LWin",
   "SelectNextItemHotkey2": "Ctrl + N",
   "SelectPrevItemHotkey2": "Ctrl + P",
@@ -12,5 +12,18 @@
       "Hotkey": "Ctrl + Alt + Shift + F9",
       "ActionKeyword": "m players "
     }
-  ]
+  ],
+  "PluginSettings": {
+    "Plugins": {
+      "572be03c74c642baae319fc283e561a8": {
+        "ActionKeywords": [
+          "f",
+          "doc:",
+          "*",
+          "*",
+          "*"
+        ]
+      }
+    }
+  }
 }

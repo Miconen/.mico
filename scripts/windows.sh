@@ -971,6 +971,18 @@ else
     ok "settings: $changes"
   fi
 
+  # Built-in plugins' own settings (windows/flow/plugins/<plugin dir>.json).
+  plugin_stale=()
+  for f in "$WIN/flow/plugins"/*.json; do
+    dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .json)/Settings.json"
+    [[ -f $dst ]] || continue
+    changes="$(json_changes "$dst" "$f")"
+    [[ -z $changes ]] && continue
+    plugin_stale+=("$f")
+    restart=1
+    ok "$(basename "$f" .json): $changes"
+  done
+
   if ((restart == 0)); then
     skip "plugin, theme and settings up to date"
   else
@@ -983,6 +995,12 @@ else
     if ((settings_stale && ! DRY)); then
       json_merged "$FLOW_SETTINGS" "$WIN/flow/settings.json" >"$FLOW_SETTINGS.new"
       mv "$FLOW_SETTINGS.new" "$FLOW_SETTINGS"
+    fi
+    if ((!DRY)); then
+      for f in "${plugin_stale[@]}"; do
+        dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .json)/Settings.json"
+        json_merged "$dst" "$f" >"$dst.new" && mv "$dst.new" "$dst"
+      done
     fi
     if ((was_running)); then
       ok "restarted Flow Launcher"
