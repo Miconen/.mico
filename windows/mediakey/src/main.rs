@@ -109,9 +109,26 @@ fn main() {
             return;
         }
         // Caps+w: komorebic toggle-float, but a window floated again gets the
-        // size and place it had before it was tiled.
+        // size and place it had before it was tiled. A window komorebi doesn't
+        // manage at all (an ignored one, or one it missed, like the
+        // Archipelago clients' SDL windows) is handed to it to tile instead.
         Some("float") => {
-            stash::toggle_float();
+            if stash::foreground_managed() {
+                stash::toggle_float();
+            } else {
+                stash::komorebic(&["manage"]);
+            }
+            return;
+        }
+        // `managed <komorebic args>` (whkdrc): run komorebic only when the
+        // focused window is one komorebi manages. With a game (ignored by
+        // komorebi) focused, komorebi still points at the last tiled window,
+        // and Caps+q would close that one instead.
+        Some("managed") => {
+            if stash::foreground_managed() {
+                let rest: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+                stash::komorebic(&rest);
+            }
             return;
         }
         Some("firefox-default") => {
@@ -937,6 +954,24 @@ mod stash {
             .map(|o| o.stdout)
     }
 
+    /// Is the foreground window one komorebi manages (tiled, monocle,
+    /// maximized or floating) in any workspace?
+    pub fn foreground_managed() -> bool {
+        let h = unsafe { GetForegroundWindow() }.0 as i64;
+        let Some(out) = komorebic(&["state"]) else {
+            return false;
+        };
+        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else {
+            return false;
+        };
+        state["monitors"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|m| m["workspaces"]["elements"].as_array().into_iter().flatten())
+            .any(|ws| super::group::workspace_windows(ws).contains(&(h as isize)))
+    }
+
     /// Is this window in any workspace's floating layer right now?
     fn is_floating(hwnd: isize) -> bool {
         let Some(out) = komorebic(&["state"]) else {
@@ -992,8 +1027,8 @@ mod stash {
     pub fn watch_minimize() {
         use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
         use windows::Win32::UI::WindowsAndMessaging::{
-            EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongW,
-            IsWindowVisible, WINEVENT_OUTOFCONTEXT, WS_EX_TOOLWINDOW,
+            EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE,
+            GetAncestor, GetWindowLongW, IsWindowVisible, WINEVENT_OUTOFCONTEXT, WS_EX_TOOLWINDOW,
         };
         unsafe extern "system" fn on_minimize(
             _: HWINEVENTHOOK,
@@ -1239,8 +1274,8 @@ mod hook {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
-        VIRTUAL_KEY, VK_CONTROL, VK_F13, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, VIRTUAL_KEY,
+        VK_CONTROL, VK_F13, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, MSG, PM_NOREMOVE,
@@ -1257,7 +1292,6 @@ mod hook {
     static MODS: AtomicU32 = AtomicU32::new(0);
     static MAIN: AtomicU32 = AtomicU32::new(0);
     static DOWN: AtomicBool = AtomicBool::new(false);
-
     /// Is the button down right now?
     pub fn held() -> bool {
         DOWN.load(SeqCst)
@@ -1281,11 +1315,19 @@ mod hook {
             let ok = hook.is_ok();
             let _ = tx.send(hook.map(|_| ()));
             if ok {
-                super::stash::watch_minimize();
-                super::bar::watch_foreground();
-                super::firefox::watch();
-                super::group::watch();
-                // The hooks are called from this thread's message loop.
+                // The window watchers get their own thread: their callbacks
+                // move other processes' windows and can stall for a moment,
+                // and on this thread that would hold up every keypress (or
+                // get the keyboard hook dropped by Windows).
+                std::thread::spawn(|| {
+                    super::stash::watch_minimize();
+                    super::bar::watch_foreground();
+                    super::firefox::watch();
+                    super::group::watch();
+                    let mut msg = MSG::default();
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                });
+                // The hook is called from this thread's message loop.
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
             }
@@ -1364,7 +1406,8 @@ mod hook {
                 } else if mods_held() {
                     DOWN.store(true, SeqCst);
                     unsafe {
-                        let _ = PostThreadMessageW(MAIN.load(SeqCst), WM_HOTKEY, WPARAM(1), LPARAM(0));
+                        let _ =
+                            PostThreadMessageW(MAIN.load(SeqCst), WM_HOTKEY, WPARAM(1), LPARAM(0));
                     }
                     return LRESULT(1);
                 }
@@ -1498,27 +1541,67 @@ mod bar {
         }
     }
 
-    /// komorebi's own maximize for a window Windows just maximized, and its
-    /// restore for one Windows just restored.
-    fn sync_komorebi(h: isize, zoomed: bool) {
-        let Some(out) = super::stash::komorebic(&["state"]) else { return };
-        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else { return };
+    /// Whether komorebi has this window in a tile, and as a workspace's
+    /// maximized window.
+    fn komorebi_has(h: isize) -> Option<(bool, bool)> {
+        let out = super::stash::komorebic(&["state"])?;
+        let state = serde_json::from_slice::<serde_json::Value>(&out).ok()?;
         let is_h = |w: &serde_json::Value| w["hwnd"].as_i64() == Some(h as i64);
         let (mut tiled, mut maximized) = (false, false);
-        for m in state["monitors"]["elements"].as_array().into_iter().flatten() {
+        for m in state["monitors"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             for ws in m["workspaces"]["elements"].as_array().into_iter().flatten() {
                 maximized |= is_h(&ws["maximized_window"]);
-                for c in ws["containers"]["elements"].as_array().into_iter().flatten() {
+                for c in ws["containers"]["elements"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
                     tiled |= c["windows"]["elements"]
                         .as_array()
                         .is_some_and(|ws| ws.iter().any(is_h));
                 }
             }
         }
-        if (zoomed && tiled && !maximized) || (!zoomed && maximized) {
+        Some((tiled, maximized))
+    }
+
+    /// komorebi's own maximize for a window Windows just maximized, and its
+    /// restore for one Windows just restored.
+    ///
+    /// The toggle doesn't always take (komorebi busy with the same window's
+    /// own events), and a restore komorebi missed is the worst case: it still
+    /// has the window as maximized and maximizes it again on the next focus
+    /// change, say a click on the window beside it. So the state is checked
+    /// again after each toggle, while the window keeps focus (toggle-maximize
+    /// acts on whatever komorebi has focused).
+    fn sync_komorebi(h: isize, zoomed: bool) {
+        let hwnd = HWND(h as *mut _);
+        for attempt in 0..4 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            let Some((tiled, maximized)) = komorebi_has(h) else {
+                return;
+            };
+            if !((zoomed && tiled && !maximized) || (!zoomed && maximized)) {
+                return;
+            }
+            // Windows' state moved on (maximized again, or restored again),
+            // or focus left it: the toggle would hit the wrong thing.
+            if unsafe { IsZoomed(hwnd) }.as_bool() != zoomed
+                || unsafe { GetForegroundWindow() } != hwnd
+            {
+                super::log(&format!("{h}: komorebi out of sync, but focus or state moved on"));
+                return;
+            }
             super::log(&format!(
-                "{} {h} through komorebi",
-                if zoomed { "maximize" } else { "restore" }
+                "{} {h} through komorebi{}",
+                if zoomed { "maximize" } else { "restore" },
+                if attempt > 0 { " (again: the last one didn't take)" } else { "" }
             ));
             super::stash::komorebic(&["toggle-maximize"]);
         }
@@ -1575,8 +1658,7 @@ mod bar {
                 under.insert(monitor, key);
                 place(monitor, Some(h));
             }
-        } else if under.get(&monitor) == Some(&key)
-            || (event == EVENT_SYSTEM_FOREGROUND && focused)
+        } else if under.get(&monitor) == Some(&key) || (event == EVENT_SYSTEM_FOREGROUND && focused)
         {
             under.remove(&monitor);
             place(monitor, None);
@@ -1598,9 +1680,9 @@ mod group {
     use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
     use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EVENT_SYSTEM_FOREGROUND, GW_HWNDNEXT, GetClassNameW, GetForegroundWindow, GetWindow,
-        IsIconic, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
-        WINEVENT_OUTOFCONTEXT,
+        EVENT_SYSTEM_FOREGROUND, GW_HWNDFIRST, GW_HWNDNEXT, GW_HWNDPREV, GetClassNameW,
+        GetForegroundWindow, GetWindow, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindowVisible,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WINEVENT_OUTOFCONTEXT,
     };
 
     pub fn watch() {
@@ -1621,15 +1703,17 @@ mod group {
         unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize }
     }
 
-    /// Visible windows below this one on its monitor that cover the monitor.
-    /// Cloaked windows (other workspaces) and the desktop are left out.
-    fn covering_below(h: HWND) -> Vec<isize> {
+    /// Other visible windows on this one's monitor that cover the monitor,
+    /// above or below it: on the first Alt+Tab out of a game, the game is
+    /// often still on top when the new window gets focus. Cloaked windows
+    /// (other workspaces) and the desktop are left out.
+    fn covering_others(h: HWND) -> Vec<isize> {
         let monitor = monitor_of(h);
         let mut found = Vec::new();
-        let mut next = unsafe { GetWindow(h, GW_HWNDNEXT) };
+        let mut next = unsafe { GetWindow(h, GW_HWNDFIRST) };
         while let Ok(w) = next {
             next = unsafe { GetWindow(w, GW_HWNDNEXT) };
-            if unsafe { !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() } {
+            if w == h || unsafe { !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() } {
                 continue;
             }
             let mut cloaked = 0u32;
@@ -1658,15 +1742,23 @@ mod group {
 
     /// Every window komorebi has in this workspace: tiled (all of a stack),
     /// monocle, maximized and floating.
-    fn workspace_windows(ws: &serde_json::Value) -> Vec<isize> {
+    pub(super) fn workspace_windows(ws: &serde_json::Value) -> Vec<isize> {
         let mut out = Vec::new();
         let mut add = |w: &serde_json::Value| {
             if let Some(h) = w["hwnd"].as_i64() {
                 out.push(h as isize);
             }
         };
-        for c in ws["containers"]["elements"].as_array().into_iter().flatten() {
-            c["windows"]["elements"].as_array().into_iter().flatten().for_each(&mut add);
+        for c in ws["containers"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            c["windows"]["elements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .for_each(&mut add);
         }
         ws["monocle_container"]["windows"]["elements"]
             .as_array()
@@ -1674,14 +1766,34 @@ mod group {
             .flatten()
             .for_each(&mut add);
         add(&ws["maximized_window"]);
-        ws["floating_windows"]["elements"].as_array().into_iter().flatten().for_each(&mut add);
+        ws["floating_windows"]["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .for_each(&mut add);
         out
     }
 
-    fn raise_group(h: HWND, games: Vec<isize>) {
+    /// Whether one of these windows is above `h` in the stacking order.
+    fn game_above(h: HWND, games: &[isize]) -> bool {
+        let mut prev = unsafe { GetWindow(h, GW_HWNDPREV) };
+        while let Ok(w) = prev {
+            if games.contains(&(w.0 as isize)) {
+                return true;
+            }
+            prev = unsafe { GetWindow(w, GW_HWNDPREV) };
+        }
+        false
+    }
+
+    fn raise_group(h: HWND, games: Vec<isize>, announce: bool) {
         let key = h.0 as isize;
-        let Some(out) = super::stash::komorebic(&["state"]) else { return };
-        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else { return };
+        let Some(out) = super::stash::komorebic(&["state"]) else {
+            return;
+        };
+        let Ok(state) = serde_json::from_slice::<serde_json::Value>(&out) else {
+            return;
+        };
         let workspaces: Vec<Vec<isize>> = state["monitors"]["elements"]
             .as_array()
             .into_iter()
@@ -1694,13 +1806,34 @@ mod group {
         if !games.iter().any(|&g| !managed(g)) {
             return;
         }
-        let Some(group) = workspaces.iter().find(|ws| ws.contains(&key)) else { return };
+        let Some(group) = workspaces.iter().find(|ws| ws.contains(&key)) else {
+            return;
+        };
         // Focus may have moved on while komorebic ran.
         if unsafe { GetForegroundWindow() } != h {
             return;
         }
-        super::log(&format!("{key} over a game: raising its {} workspace windows", group.len()));
+        if announce {
+            super::log(&format!(
+                "{key} over a game: raising its {} workspace windows",
+                group.len()
+            ));
+        }
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // Some games (Path of Exile 2) put themselves back on top a moment
+        // after losing focus, over the window Alt+Tab just brought up. Put it
+        // back over the game: always-on-top and then not, since HWND_TOP
+        // alone doesn't move another process's window above the rest.
+        let games: Vec<isize> = games.into_iter().filter(|&g| !managed(g)).collect();
+        if game_above(h, &games) {
+            super::log(&format!(
+                "{key}: a game came back over it, raising it again"
+            ));
+            unsafe {
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+                let _ = SetWindowPos(h, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+            }
+        }
         for &w in group.iter().filter(|&&w| w != key) {
             // Just behind the focused window, so it stays on top.
             unsafe {
@@ -1721,17 +1854,22 @@ mod group {
         if h.is_invalid() {
             return;
         }
-        // Cheap check first: komorebic state only when something covers the
-        // monitor below the new foreground window.
-        let games = covering_below(h);
+        // Cheap check first: komorebic state only when something else covers
+        // the new foreground window's monitor.
+        let games = covering_others(h);
         if games.is_empty() {
             return;
         }
         let key = h.0 as isize;
         std::thread::spawn(move || {
-            // Let komorebi finish its own focus handling first.
-            std::thread::sleep(Duration::from_millis(50));
-            raise_group(HWND(key as *mut _), games);
+            // Let komorebi finish its own focus handling first. Then again
+            // once things settle: a window that just joined the workspace
+            // (Steam popping up as a game starts) gets laid out after the
+            // first raise, and ends up behind the game again.
+            for (i, ms) in [50, 500, 1000, 1500].into_iter().enumerate() {
+                std::thread::sleep(Duration::from_millis(ms));
+                raise_group(HWND(key as *mut _), games.clone(), i == 0);
+            }
         });
     }
 }
@@ -1847,7 +1985,9 @@ mod firefox {
     /// Point profiles.ini (the group's profile) and installs.ini back at the
     /// *.default-release profile when another one took over.
     pub fn pin_default_profile() {
-        let Ok(appdata) = std::env::var("APPDATA") else { return };
+        let Ok(appdata) = std::env::var("APPDATA") else {
+            return;
+        };
         let dir = std::path::Path::new(&appdata).join(r"Mozilla\Firefox");
         let Some(main) = std::fs::read_dir(dir.join("Profiles")).ok().and_then(|d| {
             d.flatten()
@@ -1859,7 +1999,9 @@ mod firefox {
         let main = format!("Profiles/{main}");
         for file in ["profiles.ini", "installs.ini"] {
             let path = dir.join(file);
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             let mut out = String::new();
             let mut section = String::new();
             let mut changed = false;
@@ -1870,7 +2012,11 @@ mod firefox {
                 // The install's default (installs.ini, and profiles.ini's
                 // [Install...]) and the group's entry (the profile with a
                 // StoreID); never the other profiles listed.
-                let key = if line.starts_with("Default=") { "Default=" } else { "Path=" };
+                let key = if line.starts_with("Default=") {
+                    "Default="
+                } else {
+                    "Path="
+                };
                 let fix = line.starts_with(key)
                     && line[key.len()..].starts_with("Profiles/")
                     && line[key.len()..] != main

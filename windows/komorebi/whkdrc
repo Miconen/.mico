@@ -18,9 +18,11 @@ f13 + shift + oem_plus  : komorebic toggle-shortcuts
 f13 + return            : Start-Process wt
 f13 + e                 : Start-Process explorer
 
-f13 + q                 : komorebic close
+# q, w, m, and the moves below go through mediakey: with a game focused
+# (komorebi ignores games) they'd hit the last tiled window instead.
+f13 + q                 : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed close
 f13 + w                 : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" float
-f13 + m                 : komorebic toggle-monocle
+f13 + m                 : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed toggle-monocle
 # "Yeet" a window without closing it, and bring it back (newest first).
 f13 + n                 : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" stash
 f13 + shift + n         : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" unstash
@@ -32,11 +34,17 @@ f13 + h                 : komorebic focus left
 f13 + j                 : komorebic focus down
 f13 + k                 : komorebic focus up
 f13 + l                 : komorebic focus right
-f13 + shift + h         : komorebic move left
-f13 + shift + j         : komorebic move down
-f13 + shift + k         : komorebic move up
-f13 + shift + l         : komorebic move right
-f13 + shift + return    : komorebic promote
+f13 + shift + h         : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move left
+f13 + shift + j         : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move down
+f13 + shift + k         : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move up
+f13 + shift + l         : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move right
+f13 + shift + return    : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed promote
+# Win+Shift+arrows (Windows' own move-to-monitor/snap, muscle memory) move
+# the window like Caps+Shift+h/j/k/l instead of fighting the tiling.
+win + shift + left      : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move left
+win + shift + down      : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move down
+win + shift + up        : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move up
+win + shift + right     : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" managed move right
 
 # Media: play/pause like a tap of the mouse's media button (twice = next).
 f13 + space             : & "$env:LOCALAPPDATA\mico\bin\mediakey.exe" control tap
