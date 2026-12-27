@@ -142,21 +142,30 @@ if [[ $ACTION == install ]]; then
   exit 0
 fi
 
+# Package IDs of everything installed that winget knows the source of, from
+# one `winget export` (much faster than a `winget list` per package). Fails
+# if the export comes back empty.
+exported_ids() {
+  local w="$LOCALAPPDATA_W\\Temp\\mico-winget-export.json" u
+  u="$(wslpath -u "$w")"
+  rm -f "$u"
+  winget export -o "$w" --accept-source-agreements >/dev/null 2>&1 || true
+  [[ -s $u ]] || return 1
+  jq -r '.Sources[].Packages[].PackageIdentifier' "$u"
+  rm -f "$u"
+}
+
 if [[ $ACTION == check ]]; then
   step "Windows packages vs windows/packages.txt"
-  export_w="$LOCALAPPDATA_W\\Temp\\mico-winget-export.json"
-  export_u="$(wslpath -u "$export_w")"
-  winget export -o "$export_w" --accept-source-agreements >/dev/null 2>&1 || true
-  [[ -s $export_u ]] || die "winget export produced nothing"
+  ids="$(exported_ids)" || die "winget export produced nothing"
   # Runtimes and frameworks come in as dependencies; never worth declaring.
-  mapfile -t installed < <(jq -r '.Sources[].Packages[].PackageIdentifier' "$export_u" \
+  mapfile -t installed < <(printf '%s\n' "$ids" \
     | grep -vE '^Microsoft\.(VCRedist|VCLibs|DotNet|WindowsAppRuntime|UI\.Xaml|AppInstaller|XNARedist|ServerSpeech)' \
     | grep -vxF -f <(
       tolerated
       echo '~'
     ) \
     | sort -u)
-  rm -f "$export_u"
   mapfile -t wanted_sorted < <(declared | sort -u)
 
   mapfile -t extra < <(comm -23 <(printf '%s\n' "${installed[@]}") <(printf '%s\n' "${wanted_sorted[@]}"))
@@ -189,8 +198,18 @@ fi
 
 step "winget packages (windows/packages.txt)"
 
+# One `winget export` lists what's installed; only the declared IDs it lacks
+# get a `winget list` each (the export misses apps that weren't installed
+# from a winget source). One winget launch per package took over a minute.
+declare -A exported=()
+while IFS= read -r id; do exported[${id,,}]=1; done < <(exported_ids || true)
 mapfile -t wanted < <(declared)
+n_present=0
 for id in "${wanted[@]}"; do
+  if [[ -n ${exported[${id,,}]:-} ]]; then
+    ((n_present += 1))
+    continue
+  fi
   if winget list --id "$id" --exact --accept-source-agreements >/dev/null 2>&1; then
     skip "$id"
   else
@@ -200,6 +219,7 @@ for id in "${wanted[@]}"; do
       || warn "$id failed to install"
   fi
 done
+if ((n_present)); then skip "$n_present declared packages already installed"; fi
 
 # Copy, not symlink: Windows apps don't follow links into \\wsl$, and the
 # configs must work while WSL is not running.
@@ -848,6 +868,17 @@ else
     rm -rf "$zb_tmp"
   fi
 
+  # Secrets for the helpers (GEOGUESSR_NCFA=...), from the git-ignored
+  # windows/.env.local; Windows-side, so they work while WSL is asleep.
+  if [[ -f $WIN/.env.local ]]; then
+    if cmp -s "$WIN/.env.local" "$WIN_LOCAL/mico/.env"; then
+      skip "secrets (.env.local) up to date"
+    else
+      ok "secrets: windows/.env.local -> %LOCALAPPDATA%\\mico\\.env"
+      ((DRY)) || install -Dm600 "$WIN/.env.local" "$WIN_LOCAL/mico/.env"
+    fi
+  fi
+
   # Where the desktop weather is for, "lat lon"; kept out of the public repo
   # (git-ignored file) and never shown on screen.
   MOON_COORDS="$(head -1 "$WIN/place.local" 2>/dev/null | tr -cd '0-9. -')"
@@ -897,6 +928,12 @@ else
       (cd /mnt/c && "$TASKKILL" /im zebar.exe /f /t >/dev/null 2>&1) || true
       for _ in 1 2 3 4 5 6 7 8 9 10; do zebar_running || break; sleep 0.5; done
       sleep 2
+      # Its asset server (127.0.0.1:6124) can outlive it for a moment; a new
+      # Zebar that can't bind it serves no widget pages ("refused to connect").
+      for _ in $(seq 20); do
+        (cd /mnt/c && "$SYS32/netstat.exe" -ano -p tcp 2>/dev/null) | grep -qE ':6124 .*LISTENING' || break
+        sleep 0.5
+      done
     fi
     ok "starting Zebar"
     run "$PS" -NoProfile -Command "Start-Process -FilePath 'C:\\Program Files\\glzr.io\\Zebar\\zebar.exe'" </dev/null
@@ -1051,6 +1088,89 @@ if ((DRY)); then
 else
   MICO_REPO="$REPO" "$REPO/scripts/m" --index
   ok "command index written (Flow reads it on every keystroke)"
+fi
+
+step "WSL networking for LAN access (mico subdomain)"
+
+# Phones on the LAN reach WSL's Caddy at the Windows host's IP. Mirrored mode
+# puts WSL on the host's own interfaces, so no portproxy rules that go stale
+# when the NAT address changes; Hyper-V's firewall still blocks inbound for
+# the WSL VM until told otherwise.
+NETSH="$SYS32/netsh.exe"
+WSL_VM_ID='{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+WSLCONFIG="$WIN_HOME/.wslconfig"
+
+# Sets key=value in [section] of an INI on stdin/files, keeping every other line.
+wslconfig_set() {
+  awk -v sec="$1" -v key="$2" -v val="$3" '
+    function emit() { if (insec && !done) { print key "=" val; done = 1 } }
+    /^[[:space:]]*\[/ {
+      emit()
+      insec = (tolower($0) ~ "^[[:space:]]*\\[" tolower(sec) "\\][[:space:]]*$")
+      if (insec) seen = 1
+      print; next
+    }
+    insec && tolower($0) ~ "^[[:space:]]*" tolower(key) "[[:space:]]*=" {
+      if (!done) print key "=" val
+      done = 1; next
+    }
+    { print }
+    END {
+      emit()
+      if (!seen) { if (NR) print ""; print "[" sec "]"; print key "=" val }
+    }' "${@:4}"
+}
+
+# Mirrored networking; hostAddressLoopback lets Windows itself reach WSL servers
+# through the LAN IP (*.lan.<domain> resolves to it), not only other devices.
+wslconfig_want() {
+  wslconfig_set wsl2 networkingMode mirrored "$@" |
+    wslconfig_set experimental hostAddressLoopback true
+}
+
+wslconfig_changed=0
+if [[ -f $WSLCONFIG ]] && tr -d '\r' <"$WSLCONFIG" | wslconfig_want | cmp -s - <(tr -d '\r' <"$WSLCONFIG"); then
+  skip ".wslconfig already has mirrored networking + hostAddressLoopback"
+else
+  wslconfig_changed=1
+  ok "setting mirrored networking + hostAddressLoopback in $USERPROFILE_W\\.wslconfig"
+  if ((DRY)); then
+    printf '  ? would write %s\n' "$WSLCONFIG" >&2
+  else
+    if [[ -f $WSLCONFIG ]]; then
+      cp "$WSLCONFIG" "$WSLCONFIG.bak"
+      tr -d '\r' <"$WSLCONFIG.bak" | wslconfig_want >"$WSLCONFIG.new"
+    else
+      wslconfig_want /dev/null >"$WSLCONFIG.new"
+    fi
+    mv "$WSLCONFIG.new" "$WSLCONFIG"
+  fi
+fi
+
+fw_inbound="$( (cd /mnt/c && "$PS" -NoProfile -Command \
+  "(Get-NetFirewallHyperVVMSetting -PolicyStore ActiveStore -Name '$WSL_VM_ID').DefaultInboundAction") 2>/dev/null </dev/null | tr -d '\r')" || true
+if [[ $fw_inbound == Allow ]]; then
+  skip "Hyper-V firewall allows inbound to WSL"
+else
+  ok "allowing LAN inbound to WSL in the Hyper-V firewall (was ${fw_inbound:-unknown}; approve the admin prompt)"
+  run "$PS" -NoProfile -Command "Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Set-NetFirewallHyperVVMSetting -Name ''$WSL_VM_ID'' -DefaultInboundAction Allow'" </dev/null
+fi
+
+# Rules forwarding to WSL's old NAT address; in mirrored mode they only hold
+# ports WSL apps want. Chrome CDP needs none either (PW_CDP_URL, hosts/wsl.nix).
+proxies="$( (cd /mnt/c && "$NETSH" interface portproxy show all) 2>/dev/null </dev/null \
+  | tr -d '\r' | grep -E '^[0-9*.:]+ +[0-9]+ ' || true)"
+if [[ -z $proxies ]]; then
+  skip "no netsh portproxy rules"
+else
+  ok "removing netsh portproxy rules (approve the admin prompt):"
+  while IFS= read -r line; do ok "  $line"; done <<<"$proxies"
+  run "$PS" -NoProfile -Command "Start-Process netsh.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'interface','portproxy','reset'" </dev/null
+fi
+
+if ((wslconfig_changed)) || [[ "$(wslinfo --networking-mode 2>/dev/null)" != mirrored ]]; then
+  warn ".wslconfig changed or WSL is not in mirrored mode yet: close your work, then run 'wsl --shutdown'"
+  warn "from Windows yourself (it ends every WSL session, this one included)"
 fi
 
 step "Done"

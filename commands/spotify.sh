@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Spotify via its Web API: login, sync playlists for Flow, play, volume
-# args: login | sync | play <uri> | search <text> | play-track <uri> | queue <uri> | like | add <playlist-uri> | volume <n>
+# args: login | sync | play <uri> | search <text> | play-track <uri> | queue <uri> | like | liked [--json] | playlists [--json] | playlist <name|uri> [--json] | add <playlist-uri> | volume <n>
 #
 #   m spotify login        once: approve in the browser
 #   m spotify sync         cache playlists for `m music` in Flow
@@ -10,7 +10,14 @@
 #   m spotify play-track <uri>     play one song (autoplay continues after)
 #   m spotify queue <uri>          add a song to the queue
 #   m spotify like                 like the playing song (again: un-like)
+#   m spotify liked [--json]       all Liked Songs, newest first (JSON for scripts/agents)
+#   m spotify playlists [--json]   your playlists (from the last sync)
+#   m spotify playlist <name|uri> [--json]  a playlist's songs; name: any unique part
 #   m spotify add <playlist-uri>   add the playing song to a playlist you own
+#
+#   For scripts and agents: --json songs are {name, artists, album, uri,
+#   added_at}; playlists are {name, uri, owner, tracks, editable}. The login
+#   refreshes itself; only `login` needs a person (once, in the browser).
 #
 # Setup (developer.spotify.com/dashboard, once): an app with redirect URI
 # http://127.0.0.1:8888/callback and the Web API. Login is PKCE, which needs
@@ -125,6 +132,66 @@ sync() {
   done
   printf '%s\n' "$items" >"$(win_mico)/playlists.json"
   echo "synced $(jq length <<<"$items") playlists"
+}
+
+# Songs from a paged endpoint whose entries hold the song under `$field`, in
+# the endpoint's order: "date  artists – name" lines, or with --json an array of
+# {name, artists, album, uri, added_at}.
+songs() {
+  local next="$1" field="$2" json="${3:-}" page items=""
+  while [[ -n $next ]]; do
+    page="$(api GET "$next")"
+    items+="$(jq -c --arg f "$field" '.items[] | .[$f] as $t | select($t != null and $t.type == "track") | {name: $t.name, artists: [$t.artists[].name], album: $t.album.name, uri: $t.uri, added_at}' <<<"$page")"$'\n'
+    next="$(jq -r '.next // empty | sub("^https://api.spotify.com/v1"; "")' <<<"$page")"
+  done
+  items="$(jq -s . <<<"$items")"
+  if [[ $json == --json ]]; then
+    printf '%s\n' "$items"
+  else
+    jq -r '.[] | "\(.added_at[:10])  \(.artists | join(", ")) – \(.name)"' <<<"$items"
+  fi
+}
+
+liked() { songs "/me/tracks?limit=50" track "${1:-}"; }
+
+# Playlists cached by `m spotify sync` (synced first if there is no cache).
+playlists() {
+  local file
+  file="$(win_mico)/playlists.json"
+  [[ -f $file ]] || sync >/dev/null
+  if [[ ${1:-} == --json ]]; then
+    cat "$file"
+  else
+    jq -r '.[] | "\(.name)  (\(.owner)\(if .tracks then ", \(.tracks) songs" else "" end))"' "$file"
+  fi
+}
+
+# A playlist's songs (in playlist order). It is found by URI, link or ID, or
+# by name: exact (any case) first, else a unique part of it.
+playlist() {
+  local want="${1:-}" json="${2:-}" file hits id
+  [[ -n $want ]] || die "usage: m spotify playlist <name|uri> [--json]"
+  [[ $want == --json ]] && die "usage: m spotify playlist <name|uri> [--json]"
+  if [[ $want =~ ^(spotify:playlist:|https://open\.spotify\.com/playlist/)?([A-Za-z0-9]{22}) ]]; then
+    id="${BASH_REMATCH[2]}"
+  else
+    file="$(win_mico)/playlists.json"
+    [[ -f $file ]] || sync >/dev/null
+    hits="$(jq -c --arg w "$want" '($w | ascii_downcase) as $w
+      | [.[] | select(.name | ascii_downcase == $w)] as $exact
+      | if ($exact | length) > 0 then $exact else [.[] | select(.name | ascii_downcase | contains($w))] end' "$file")"
+    case "$(jq length <<<"$hits")" in
+    0) die "no playlist matches \"$want\" (m spotify playlists; m spotify sync if it's new)" ;;
+    1) ;;
+    *) die "\"$want\" matches several: $(jq -r 'map(.name) | join(", ")' <<<"$hits")" ;;
+    esac
+    [[ $(jq -r '.[0].uri' <<<"$hits") == *:collection ]] && {
+      liked "$json"
+      return
+    }
+    id="$(jq -r '.[0].uri | split(":") | last' <<<"$hits")"
+  fi
+  songs "/playlists/$id/items?limit=50" item "$json"
 }
 
 # The desktop app as a Connect device; starts Spotify when it isn't running.
@@ -243,9 +310,13 @@ search)
 play-track) play_track "${2:-}" ;;
 queue) queue "${2:-}" ;;
 like) like ;;
+liked) liked "${2:-}" ;;
+playlists) playlists "${2:-}" ;;
+playlist) playlist "${2:-}" "${3:-}" ;;
 add) add "${2:-}" ;;
+help | -h | --help) sed -n '5,20p' "$0" | sed 's/^# \{0,1\}//' ;;
 *)
-  sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,20p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 1
   ;;
 esac
