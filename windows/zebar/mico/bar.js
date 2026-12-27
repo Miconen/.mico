@@ -5,8 +5,8 @@
 //           restore
 //   center  the current media session, prev / play-pause / next; click the
 //           title for the players picker (same as holding the media button)
-//   right   tray icons, CPU/GPU temps and load, RAM, mouse battery, weather,
-//           clock
+//   right   tray icons, CPU/GPU temps and load, RAM, mouse battery, the
+//           GeoGuessr daily reminder, weather, clock
 // Paths with __MICO_BIN__ are filled in by `mico windows` at install time.
 
 import * as zebar from './zebar.js';
@@ -407,6 +407,34 @@ function renderStats(out) {
   $('stats').replaceChildren(...parts);
 }
 
+// ---- geoguessr daily ---------------------------------------------------------
+
+// A globe on the clock's pill: accent until today's daily is played, grey
+// after, warn colour when the cookie needs replacing; hidden if GeoGuessr was
+// never set up. Click it (or right-click the clock) for your friends' results
+// (geo.html). hw.geo comes from mico-stats --watch (geo.rs: at most one fetch
+// per 15 min across all bars, none once played).
+// Drawn, not a Nerd Font glyph: those draw wider than their cell, so they
+// never sit centred in a box.
+const GLOBE =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/>' +
+  '<path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>';
+
+function renderGeo() {
+  const g = hw.geo;
+  const box = $('geo');
+  if (!g || g.error === 'no-cookie') return box.replaceChildren();
+  const state = g.error ? 'warn' : g.played ? 'done' : 'todo';
+  if (!box.firstChild) box.innerHTML = GLOBE;
+  box.className = `geo ${state}`;
+  box.title = {
+    warn: `GeoGuessr: ${g.error === 'expired' ? 'cookie expired, click for how to fix' : g.error}`,
+    done: `GeoGuessr daily: played \u00B7 ${g.count} of your friends`,
+    todo: `GeoGuessr daily: not played yet \u00B7 ${g.count} of your friends have`,
+  }[state];
+}
+
 // ---- weather & clock --------------------------------------------------------
 
 function renderWeather(w) {
@@ -415,16 +443,40 @@ function renderWeather(w) {
   );
 }
 
+// Clicking the bar focuses it, and that focus change re-renders the bar
+// (komorebi and mico-stats both report it) between mousedown and mouseup. The
+// buttons are rebuilt, so the click lands on none and is lost: the first click
+// only took focus. Hold renders while a button is down; draw after the click.
+let held = false;
+let pending = false;
+addEventListener('pointerdown', () => (held = true), true);
+const release = () => {
+  held = false;
+  if (pending) {
+    pending = false;
+    setTimeout(draw); // after the click, which follows pointerup in the same task
+  }
+};
+addEventListener('pointerup', release, true);
+addEventListener('pointercancel', release, true);
+addEventListener('blur', release);
+
 function render() {
+  if (held) pending = true;
+  else draw();
+}
+
+function draw() {
   const out = providers.outputMap;
   renderWorkspaces(out.komorebi);
   renderWindows(out.komorebi);
   renderMedia(out.media);
   renderTray(out.systray);
   renderStats(out);
+  renderGeo();
   renderWeather(out.weather);
   $('clock').textContent = out.date?.formatted ?? '';
-  $('clock').title = 'Click: friends map';
+  $('clock').title = 'Click: friends map\nRight-click: GeoGuessr daily';
 }
 
 // Start last: render() reads constants and state declared throughout this
@@ -433,6 +485,12 @@ function render() {
 // The clock opens the friends map (friends.html), a popup that closes itself
 // on Esc or when it loses focus.
 $('clock').onclick = () => zebar.startWidgetPreset('friends-map', 'default');
+const openGeo = () => zebar.startWidgetPreset('geo-daily', 'default');
+$('geo').onclick = openGeo;
+$('clock').oncontextmenu = e => {
+  e.preventDefault();
+  openGeo();
+};
 
 providers.onOutput(render);
 render();

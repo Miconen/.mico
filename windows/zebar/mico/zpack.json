@@ -152,6 +152,55 @@
           }
         }
       ]
+    },
+    {
+      "name": "geo-daily",
+      "htmlPath": "./geo.html",
+      "zOrder": "top_most",
+      "shownInTaskbar": false,
+      "focused": true,
+      "resizable": false,
+      "transparent": true,
+      "includeFiles": [
+        "*.html",
+        "*.css",
+        "*.js",
+        "*.svg"
+      ],
+      "caching": {
+        "defaultDuration": 0,
+        "rules": []
+      },
+      "privileges": {
+        "shellCommands": [
+          {
+            "program": "__MICO_BIN__/mico-stats.exe",
+            "argsRegex": "^geoguessr$"
+          },
+          {
+            "program": "C:/Windows/explorer.exe",
+            "argsRegex": "^https://www\\.geoguessr\\.com/(daily-challenges|challenge/[A-Za-z0-9]+)$"
+          }
+        ]
+      },
+      "presets": [
+        {
+          "name": "default",
+          "anchor": "top_right",
+          "offsetX": "-8px",
+          "offsetY": "36px",
+          "width": "420px",
+          "height": "520px",
+          "monitorSelection": {
+            "type": "primary"
+          },
+          "dockToEdge": {
+            "enabled": false,
+            "edge": null,
+            "windowMargin": "0px"
+          }
+        }
+      ]
     }
   ]
 }

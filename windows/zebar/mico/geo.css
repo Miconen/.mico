@@ -1,0 +1,36 @@
+/* GeoGuessr daily popup, opened by the bar's globe. */
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { font: 13px "Maple Mono NF", "Segoe UI", monospace; color: var(--fg); padding: 6px; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.card {
+  max-height: 100%; display: flex; flex-direction: column; gap: 8px;
+  background: var(--bg); border: 1px solid var(--surface); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 8px 24px #0008;
+}
+.head { display: flex; justify-content: space-between; font-weight: 600; }
+.reset { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.body { min-height: 0; overflow-y: auto; }
+.note { color: var(--muted); line-height: 1.5; padding: 4px 0; }
+.note code { color: var(--fg); }
+
+.row {
+  display: grid; grid-template-columns: 3ch 1fr auto 5ch; gap: 10px; align-items: baseline;
+  padding: 3px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.row .rank { color: var(--muted); text-align: right; }
+.row .nick { overflow: hidden; text-overflow: ellipsis; }
+.row .score { color: var(--accent); text-align: right; }
+.row .time { color: var(--muted); text-align: right; }
+.row.me { background: var(--surface); }
+.row.me .nick { font-weight: 600; }
+.row .streak { color: var(--muted); font-size: 11px; margin-left: 6px; font-weight: 400; }
+.row .streak .fire { color: var(--hot); margin-right: 1px; }
+
+.play {
+  height: 30px; border-radius: 6px; font-weight: 600;
+  background: var(--accent); color: var(--bg);
+}
+.play:hover { filter: brightness(1.1); }
+.play.done { background: var(--surface); color: var(--fg); }
+.hint { color: var(--muted); font-size: 11px; text-align: right; }

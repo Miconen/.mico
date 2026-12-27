@@ -20,7 +20,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .left, .right { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .right { justify-content: flex-end; }
 /* When space runs out the tray gives way first; stats and clock never do. */
-.stats, #weather, .clock { flex-shrink: 0; }
+.stats, #weather, .pill { flex-shrink: 0; }
 .tray { flex-shrink: 1; min-width: 0; overflow: hidden; }
 
 /* Workspaces: the key you press is the label (Caps + y u i o p). */
@@ -83,3 +83,18 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   background: var(--surface); color: var(--fg); cursor: pointer;
 }
 .clock:hover { background: var(--accent); color: var(--bg); }
+
+/* GeoGuessr daily: a globe on the clock's pill; accent until today's is
+   played, grey after, warn when the cookie needs replacing. */
+.pill { display: flex; }
+.geo {
+  width: 28px; height: 22px; padding: 0; border-radius: 6px 0 0 6px;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+  background: var(--surface); color: var(--muted);
+}
+.geo:empty { display: none; }
+.geo:not(:empty) + .clock { border-radius: 0 6px 6px 0; padding-left: 4px; }
+.geo.todo { color: var(--accent); }
+.geo.warn { color: var(--warn); }
+.geo:hover { background: var(--accent); color: var(--bg); }
+.geo svg { display: block; }

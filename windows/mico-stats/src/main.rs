@@ -19,6 +19,7 @@
 //!                                   (each launch flashes the busy cursor)
 //!   mico-stats mouse                HID++ conversation, for debugging
 //!   mico-stats volume <exe> <+-n>   change one app's volume by n points
+//!   mico-stats geoguessr            today's GeoGuessr daily: friends' results (geo.rs)
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -28,6 +29,8 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+mod geo;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -45,6 +48,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("mouse") {
         hidpp::DEBUG.store(true, std::sync::atomic::Ordering::Relaxed);
         println!("{}", hidpp::battery().map_or(Value::Null, |b| b));
+        return;
+    }
+    if args.first().map(String::as_str) == Some("geoguessr") {
+        println!("{}", geo::today());
         return;
     }
     if args.first().map(String::as_str) == Some("--watch") {
@@ -87,6 +94,14 @@ fn watch() {
             *GPU.lock().unwrap() = parse_gpu(&line);
         }
     });
+    // Whether today's GeoGuessr daily is played, for the bar's reminder.
+    static GEO: Mutex<Value> = Mutex::new(Value::Null);
+    thread::spawn(|| {
+        loop {
+            *GEO.lock().unwrap() = geo::summary();
+            thread::sleep(geo::REFRESH);
+        }
+    });
     let mut out = std::io::stdout().lock();
     // Every 250 ms: the focused window's title, printed alone when it changes
     // (a browser switching tabs changes it, and komorebi doesn't announce
@@ -98,6 +113,7 @@ fn watch() {
         let line = if tick % 12 == 0 {
             let mut all = stats(GPU.lock().unwrap().clone());
             all["fg"] = fg.clone();
+            all["geo"] = GEO.lock().unwrap().clone();
             Some(all)
         } else if fg != last_fg {
             Some(json!({ "fg": fg }))

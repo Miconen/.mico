@@ -82,6 +82,7 @@ Windows; a Win tap opens Flow.
 
 ```
 Caps+h/j/k/l        focus            Caps+Shift+h/j/k/l   move
+                                     Win+Shift+arrows     move
 Caps+y/u/i/o/p      workspace 1-5    Caps+Shift+y..p      send to workspace
 Caps+1..5           workspace 1-5    Caps+Shift+1..5      send to workspace
 Caps/Win+Tab        next workspace   Caps/Win+Shift+Tab   previous workspace
@@ -219,6 +220,23 @@ mediakey.exe list                    sessions right now (4 = playing, 5 = paused
 A different key: pass it as the argument (`mediakey.exe f13`) in the
 `mico-mediakey` value under `HKCU\...\CurrentVersion\Run`.
 
+## GeoGuessr daily
+
+A globe sits on the clock's pill: accent until today's daily challenge is
+played, grey after, yellow when the cookie needs replacing. Click it (or
+right-click the clock) for your friends' results so far and a button to play
+(Enter). `mico-stats geoguessr` fetches them with the same
+API call as `~/code/geoguessr-daily-challenge-recap`, using your session cookie: copy
+`_ncfa` from geoguessr.com (F12, Storage, Cookies) into `windows/.env.local`
+(git-ignored) as `GEOGUESSR_NCFA=...`; `mico windows` copies it to
+`%LOCALAPPDATA%\mico\.env`. A real `GEOGUESSR_NCFA` environment variable
+wins over the file. The popup says when the cookie has expired.
+
+Requests: the bars share one cache (`%LOCALAPPDATA%\mico\geoguessr.json`)
+and check at most every 15 min until today's is played, then not at all until
+the next daily (midnight UTC). Opening the popup fetches once, so the list is
+current when you look.
+
 Desktop icons are hidden (`registry.tsv`); `m desktop-icons` toggles them
 instantly.
 
@@ -226,8 +244,9 @@ instantly.
 
 `startup/signin.ps1` (Run key `mico-signin`) waits for komorebi, re-tiles
 the apps that started before it, focuses Discord once so it is not left
-hidden in its tile, and opens Windows Terminal (Arch, so WSL
-is running) on workspace u.
+hidden in its tile, restarts Zebar if it started before komorebi (its
+komorebi provider would never see workspace changes), and opens Windows
+Terminal (Arch, so WSL is running) on workspace u.
 
 `startup/steam-shortcuts.ps1` (also run at sign-in and by `mico windows`)
 keeps `Start Menu\Programs\Steam games` in sync with installed Steam games,
@@ -301,6 +320,16 @@ removes. `m shortcut C:\path\app.exe "Name"` skips the dialog.
 declared here on purpose: it's maintained, so it keeps up with what new
 Windows versions add. Run it again after big Windows updates;
 `m debloat saved` loads `debloat.json`, everything picked on this PC so far (Win11Debloat's own settings format).
+
+## WSL networking (LAN access)
+
+`mico windows` puts WSL in mirrored networking mode (`[wsl2]
+networkingMode=mirrored` in `%UserProfile%\.wslconfig`, other keys kept),
+lets the Hyper-V firewall pass inbound traffic to the WSL VM, and removes
+`netsh interface portproxy` rules, which mirrored mode makes unnecessary. Each
+admin change is a UAC prompt, and only when needed. It never restarts WSL: when
+it says so, run `wsl --shutdown` from Windows yourself. This is what lets
+phones reach `mico subdomain` sites (main README) at the host's LAN IP.
 
 ## By hand
 
