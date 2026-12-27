@@ -526,6 +526,31 @@ else
   ok "BizHawk settings and PS1 binds"
   ((DRY)) || { jq -f "$WIN/bizhawk/config.jq" "$bh_cfg" >"$bh_cfg.new" && mv "$bh_cfg.new" "$bh_cfg"; }
 fi
+# PCSX2 settings (windows/pcsx2/settings.tsv) into its CRLF ini, only while
+# it's closed (it saves its settings over ours).
+p2_ini=/mnt/d/Documents/PCSX2/inis/PCSX2.ini
+if [[ ! -f $p2_ini ]]; then
+  skip "PCSX2: no PCSX2.ini yet - start it once, then re-run"
+else
+  p2_new="$(grep -v '^#' "$WIN/pcsx2/settings.tsv" | awk -F'\t' '
+    # Missing keys go at the end of their section (before its blank lines).
+    function flush(   k, n) { for (k in want) { split(k, n, SUBSEP); if (n[1] == sec && !(k in seen)) printf "%s = %s\r\n", n[2], want[k] } }
+    NR == FNR { if (NF == 3) want[$1 SUBSEP $2] = $3; next }
+    { sub(/\r$/, "") }
+    /^\[.*\]$/ { flush(); sec = substr($0, 2, length($0) - 2) }
+    match($0, /^[^=]+ = /) { k = substr($0, 1, RLENGTH - 3); seen[sec SUBSEP k] = 1; if ((sec SUBSEP k) in want) $0 = k " = " want[sec SUBSEP k] }
+    /^$/ && !blank { flush(); for (k in want) { split(k, n, SUBSEP); if (n[1] == sec) seen[k] = 1 } }
+    { blank = ($0 == ""); printf "%s\r\n", $0 }
+    END { flush() }' - "$p2_ini")"
+  if [[ $p2_new == "$(cat "$p2_ini")" ]]; then
+    skip "PCSX2 settings up to date"
+  elif (cd /mnt/c && "$TASKLIST" /fi "imagename eq pcsx2-qt.exe" /nh 2>/dev/null) | grep -qi pcsx2-qt.exe; then
+    warn "PCSX2 is running - close it and re-run for its settings"
+  else
+    ok "PCSX2 settings (PINE, windowed, 3x, pad)"
+    ((DRY)) || printf '%s\n' "$p2_new" >"$p2_ini"
+  fi
+fi
 games_args=(-List "$(wslpath -w "$WIN/games.tsv")" "${dry[@]}")
 (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/game-shortcuts.ps1")" "${games_args[@]}" </dev/null) | tr -d '\r'
 signin_cmd="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$LOCALAPPDATA_W\\mico\\bin\\mico-signin.ps1\""

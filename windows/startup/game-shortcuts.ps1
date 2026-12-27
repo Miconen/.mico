@@ -26,6 +26,9 @@ $iconDir = Join-Path $env:LOCALAPPDATA 'mico\icons'
 $ps = Join-Path $PSHOME 'powershell.exe'
 
 function Quote($s) { "'" + ($s -replace "'", "''") + "'" }
+# One command-line argument for powershell -File: quotes inside escaped
+# as \" (CommandLineToArgvW).
+function Quote-Arg($s) { '"' + ($s -replace '"', '\"') + '"' }
 function Rows($file) {
     if (-not (Test-Path -LiteralPath $file)) { return }
     foreach ($line in Get-Content -LiteralPath $file -Encoding UTF8) {
@@ -186,6 +189,12 @@ if (-not $DryRun -and $systems) {
 }
 
 $shell = New-Object -ComObject WScript.Shell
+# The launcher for games started with a helper program, in a fixed place.
+$launcher = Join-Path $env:LOCALAPPDATA 'mico\bin\mico-game-launch.ps1'
+if (-not $DryRun) {
+    New-Item -ItemType Directory -Force (Split-Path $launcher) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'game-launch.ps1') -Destination $launcher -Force
+}
 if (-not $DryRun) { New-Item -ItemType Directory -Force $ours | Out-Null }
 $keep = @{}
 foreach ($g in $games.Values) {
@@ -197,12 +206,14 @@ foreach ($g in $games.Values) {
     $gone = @($exe, $alsoExe) | Where-Object { $_ -and -not (Test-Path -LiteralPath $_) } | Select-Object -First 1
     if ($gone) { Write-Output "  ! $name`: $gone not found, skipped"; continue }
     if ($also) {
-        $cmd = "Start-Process $(Quote $alsoExe) -WorkingDirectory $(Quote (Split-Path $alsoExe))" +
-               $(if ($alsoArgs) { " -ArgumentList $(Quote $alsoArgs)" } else { '' }) + '; ' +
-               "Start-Process $(Quote $exe) -WorkingDirectory $(Quote (Split-Path $exe))" +
-               $(if ($args_) { " -ArgumentList $(Quote $args_)" } else { '' })
+        # game-launch.ps1 (copied to %LOCALAPPDATA%\mico\bin) starts both;
+        # see there.
+        # (Windows PowerShell drops empty arguments, so those are left out.)
+        $targs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $(Quote-Arg $launcher) " +
+                 "-Also $(Quote-Arg $alsoExe) -Exe $(Quote-Arg $exe)" +
+                 $(if ($alsoArgs) { " -AlsoArgs $(Quote-Arg $alsoArgs)" } else { '' }) +
+                 $(if ($args_) { " -ExeArgs $(Quote-Arg $args_)" } else { '' })
         $target = $ps
-        $targs = "-NoProfile -WindowStyle Hidden -Command `"$($cmd -replace '"', '\"')`""
     } else {
         $target = $exe; $targs = $args_
     }

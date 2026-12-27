@@ -1,0 +1,42 @@
+# PCSX2 settings (D:\Documents\PCSX2\inis\PCSX2.ini), set by `mico windows`
+# while PCSX2 is closed. section<TAB>key<TAB>value
+# - PINE on, slot 28011: the Sly 2 Archipelago client talks to it there.
+# - Windowed (komorebi tiles it next to the Archipelago client; Alt+Enter:
+#   fullscreen), rendered at 3x (~1440p). No resizing itself to the game
+#   (it would fight komorebi's tile).
+# - BIOS from D:\Games\Emulation\BIOS\PS2.
+# - Pad 1 on the first controller (DualShock 4 over SDL: PCSX2's own
+#   automatic layout; Cross is Cross). PS button toggles analog.
+EmuCore	EnablePINE	true
+EmuCore	PINESlot	28011
+UI	StartFullscreen	false
+EmuCore/GS	upscale_multiplier	3
+Folders	Bios	D:\Games\Emulation\BIOS\PS2
+Pad1	Up	SDL-0/DPadUp
+Pad1	Right	SDL-0/DPadRight
+Pad1	Down	SDL-0/DPadDown
+Pad1	Left	SDL-0/DPadLeft
+Pad1	Triangle	SDL-0/FaceNorth
+Pad1	Circle	SDL-0/FaceEast
+Pad1	Cross	SDL-0/FaceSouth
+Pad1	Square	SDL-0/FaceWest
+Pad1	Select	SDL-0/Back
+Pad1	Start	SDL-0/Start
+Pad1	L1	SDL-0/LeftShoulder
+Pad1	L2	SDL-0/+LeftTrigger
+Pad1	R1	SDL-0/RightShoulder
+Pad1	R2	SDL-0/+RightTrigger
+Pad1	L3	SDL-0/LeftStick
+Pad1	R3	SDL-0/RightStick
+Pad1	LUp	SDL-0/-LeftY
+Pad1	LRight	SDL-0/+LeftX
+Pad1	LDown	SDL-0/+LeftY
+Pad1	LLeft	SDL-0/-LeftX
+Pad1	RUp	SDL-0/-RightY
+Pad1	RRight	SDL-0/+RightX
+Pad1	RDown	SDL-0/+RightY
+Pad1	RLeft	SDL-0/-RightX
+Pad1	Analog	SDL-0/Guide
+Pad1	LargeMotor	SDL-0/LargeMotor
+Pad1	SmallMotor	SDL-0/SmallMotor
+UI	DisableWindowResize	true

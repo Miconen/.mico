@@ -57,6 +57,18 @@
         "id": "ModOrganizer.exe",
         "matching_strategy": "Equals"
       }
+    ],
+    [
+      {
+        "kind": "Exe",
+        "id": "pcsx2-qt.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "pcsx2-qt",
+        "matching_strategy": "Equals"
+      }
     ]
   ],
   "floating_applications": [
@@ -119,21 +131,30 @@
         "matching_strategy": "Equals"
       }
     ],
-    {
-      "kind": "Path",
-      "id": "\\Games\\Emulation\\Emulators\\",
-      "matching_strategy": "Contains"
-    },
-    {
-      "kind": "Exe",
-      "id": "pcsx2-qt.exe",
-      "matching_strategy": "Equals"
-    },
-    {
-      "kind": "Path",
-      "id": "\\ProgramData\\Archipelago\\",
-      "matching_strategy": "Contains"
-    }
+    [
+      {
+        "kind": "Exe",
+        "id": "pcsx2-qt.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "Confirm Shutdown",
+        "matching_strategy": "Equals"
+      }
+    ],
+    [
+      {
+        "kind": "Exe",
+        "id": "EmuHawk.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "Lua Console",
+        "matching_strategy": "Equals"
+      }
+    ]
   ],
   "display_index_preferences": {
     "0": "DEL41D9-5&a9e89a6&0&UID33025",
@@ -194,6 +215,25 @@
           "layout": "BSP"
         }
       ]
+    }
+  ],
+  "manage_rules": [
+    [
+      {
+        "kind": "Exe",
+        "id": "pcsx2-qt.exe",
+        "matching_strategy": "Equals"
+      },
+      {
+        "kind": "Title",
+        "id": "pcsx2-qt",
+        "matching_strategy": "DoesNotEqual"
+      }
+    ],
+    {
+      "kind": "Path",
+      "id": "\\ProgramData\\Archipelago\\",
+      "matching_strategy": "Contains"
     }
   ]
 }
