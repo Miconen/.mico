@@ -196,10 +196,58 @@ netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=9223 conne
 New-NetFirewallRule -DisplayName "WSL Chrome CDP 9223" -Direction Inbound -Protocol TCP -LocalPort 9223 -RemoteAddress 172.16.0.0/12 -Action Allow
 ```
 
-The shell exports `PW_CDP_URL` pointing at that. Don't use mirrored networking mode:
-it makes loopback-only servers (Vite) unreachable from Windows browsers.
+The shell exports `PW_CDP_URL` pointing at that. That is NAT mode only: in
+mirrored mode (which `mico subdomain` uses) `PW_CDP_URL` is plain
+`http://127.0.0.1:9222`, no portproxy needed. If loopback-only servers (Vite)
+stop being reachable from Windows browsers in mirrored mode, bind them to
+`0.0.0.0` or open them through `mico subdomain`.
 
 **Prompt glyphs are tofu.** Restart kitty. It already has Maple Mono NF.
+
+## Dev sites on the LAN (`mico subdomain`)
+
+WSL only. Any project becomes `https://<name>.lan.miconen.dev`, reachable from
+the phone; visiting a stopped one starts it.
+
+```
+mico subdomain add blog -- pnpm dev --port {port} --host 127.0.0.1
+mico subdomain add api --port 8080 -- go run .   # app hardcodes :8080
+mico subdomain add game --fixed 8080 -- make run  # own :8080, host network
+mico subdomain add other --proxy 8080            # just route; you start it
+mico subdomain run blog                          # start now, follow log, Ctrl-C stops
+mico subdomain ls | stop blog | logs blog | rm blog
+```
+
+The command runs in its directory (cwd at `add`, or `--dir`) with
+`PORT=<assigned>`, `{port}` replaced. Assigned ports are fixed, from 18000 up.
+`--port N` runs the app in its own network namespace (pasta) with N mapped to
+the assigned port, so two apps can both hardcode :8080. `--fixed P` keeps the
+app on its own :P in the host network (for apps that also need fixed loopback
+ports, which pasta would hide); it still starts on visit, and if :P already
+answers (started by hand) that is used instead. `--proxy P` only
+routes the name to :P, for things you always start yourself; mico never starts
+or stops those.
+
+How: Caddy (user service `mico-caddy`) serves `*.lan.miconen.dev` on :443
+with one wildcard certificate from Let's Encrypt via Cloudflare DNS-01 (.dev
+is HSTS-preloaded, so browsers refuse plain http); :80 only redirects. Each
+name proxies to its port; while that's down Caddy falls back to `mico-waker`
+(127.0.0.1:2020), which starts the site and shows a page that refreshes until
+it's up. Registry `~/.config/mico/sites.tsv`, logs
+`~/.local/state/mico/sites/`. Code in `tools/mico-waker`, services in
+`home/sites.nix` (the domain is set there).
+
+Setup, once:
+
+1. Cloudflare DNS: `*.lan` A record to the Windows host's LAN IP, DNS only
+   (not proxied).
+2. Cloudflare API token (My Profile > API Tokens > Create > "Edit zone DNS"
+   template): permission Zone > DNS > Edit, zone resources: the domain only.
+   Then `printf 'CLOUDFLARE_API_TOKEN=%s\n' '<token>' > ~/.config/mico/cloudflare.env && chmod 600 ~/.config/mico/cloudflare.env`.
+   Without it `mico-caddy` stops with a message saying so.
+3. `mico bootstrap` (lets user services bind :80 and :443), `mico switch`,
+   `mico windows` (mirrored networking, Hyper-V firewall), then
+   `wsl --shutdown` from Windows.
 
 ## m: every thought as a command
 
@@ -245,6 +293,7 @@ hosts/               arch.nix, wsl.nix
 packages/            pacman and AUR lists
 config/              zellij, kitty, bat, podman, claude skills
 windows/             Windows: winget apps, komorebi, mediakey, Flow plugin
+tools/mico-waker     mico subdomain: starts dev sites on first visit (Rust)
 commands/            m: one file per command, links.tsv for quicklinks
 .config/nvim         neovim
 ```

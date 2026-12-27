@@ -675,6 +675,21 @@ else
   run "$podman_storage_script"
 fi
 
+step "Unprivileged ports"
+
+# Caddy for `mico subdomain` (home/sites.nix) runs as a user service on :80.
+sysctl_src="$REPO/config/sysctl/50-unprivileged-ports.conf"
+sysctl_dst=/etc/sysctl.d/50-unprivileged-ports.conf
+if [[ $HOST != wsl ]]; then
+  skip "only needed on WSL (mico subdomain)"
+elif [[ -f $sysctl_dst ]] && cmp -s "$sysctl_src" "$sysctl_dst"; then
+  skip "$sysctl_dst already up to date"
+else
+  ok "letting user services bind ports >= 80 ($sysctl_dst)"
+  run sudo install -Dm644 "$sysctl_src" "$sysctl_dst"
+  run sudo sysctl -q -p "$sysctl_dst"
+fi
+
 step "Login manager"
 
 sddm_conf_src="$REPO/config/sddm/10-hide-system-users.conf"

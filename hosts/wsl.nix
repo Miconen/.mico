@@ -74,13 +74,16 @@ in
 {
   # WSL host. Needs `[boot] systemd=true` in /etc/wsl.conf (see README).
 
+  # `mico subdomain`: on-demand dev sites at <name>.lan.miconen.dev.
+  imports = [ ../home/sites.nix ];
+
   # No SSH agent: the keys have no passphrase, so ssh reads them directly.
   # (wsl2-ssh-agent bridged to the Windows agent; dropped 2026-12.) With a
   # passphrase-protected key, enable keychain here instead.
   programs.keychain.enable = false;
 
   programs.git.settings.credential.helper =
-    "/mnt/c/Program Files/Git/mingw64/bin/git-credential-manager.exe";
+    "/mnt/c/Program\\ Files/Git/mingw64/bin/git-credential-manager.exe";
 
   home.packages = [
     pbcopy
@@ -93,9 +96,14 @@ in
 
   programs.zsh.initContent = lib.mkMerge [
     (lib.mkOrder 900 ''
-      # Chrome's CDP port is reached via a Windows portproxy on the WSL gateway (see README).
+      # Chrome's CDP port: mirrored networking shares Windows' loopback; NAT
+      # mode needs a Windows portproxy on the WSL gateway (see README).
       if [[ -o interactive ]]; then
-        export PW_CDP_URL="http://$(ip route show default | awk '{print $3; exit}'):9223"
+        if [[ "$(wslinfo --networking-mode 2>/dev/null)" == mirrored ]]; then
+          export PW_CDP_URL="http://127.0.0.1:9222"
+        else
+          export PW_CDP_URL="http://$(ip route show default | awk '{print $3; exit}'):9223"
+        fi
       fi
     '')
 

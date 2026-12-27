@@ -23,7 +23,7 @@ usage() {
 mico - this machine
 
   mico switch              apply nix home config (old hms)
-  mico update              bump flake.lock, then switch
+  mico update [inputs...]  bump flake.lock (all or named inputs), then switch
   mico bootstrap           first boot / re-run machine setup
   mico install             open packages/ in nvim
   mico install [pkgs...]   add to a list, then bootstrap
@@ -33,6 +33,7 @@ mico - this machine
   mico windows install X   WSL: find X in winget, declare it, install it
   mico windows check       WSL: Windows apps vs windows/packages.txt
   mico windows upgrade     WSL: winget upgrade --all
+  mico subdomain ...       WSL: dev sites at <name>.lan.<domain>, started on visit
 
   CLI tool:       pkgconf   then mico switch
   system package: mico install mesa
@@ -62,7 +63,7 @@ cmd_switch() {
 cmd_update() {
   (
     cd "$REPO"
-    nix flake update
+    nix flake update "$@"
   )
   cmd_switch
 }
@@ -159,7 +160,7 @@ switch)
   ;;
 update)
   shift
-  cmd_update
+  cmd_update "$@"
   ;;
 bootstrap)
   shift
@@ -184,6 +185,10 @@ windows)
     exit 1
   }
   exec "$REPO/scripts/windows.sh" "$@"
+  ;;
+subdomain)
+  shift
+  exec "$REPO/scripts/subdomain.sh" "$@"
   ;;
 *)
   printf 'unknown command: %s\n\n' "$1" >&2

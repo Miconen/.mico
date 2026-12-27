@@ -13,6 +13,9 @@
     settings = {
       add_newline = false;
 
+      # Default 500ms; cold `go version` (first run after boot) can exceed it.
+      command_timeout = 2000;
+
       cmd_duration = {
         # The preset notifies on every long interactive command (e.g. closing nvim).
         show_notifications = false;

@@ -1,0 +1,13 @@
+[package]
+name = "mico-waker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# No dependencies on purpose: a std-only HTTP/1.0 server is plenty for a
+# localhost fallback that Caddy only hits while a site is down.
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

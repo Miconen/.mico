@@ -16,7 +16,10 @@
         # Full patch: python-build has no definition for a fuzzy "3.13".
         python = "3.13.15";
         go = "1.26";
-        rust = "1.97";
+        rust = {
+          version = "1.97";
+          components = "rust-analyzer";
+        };
         # mise's registry has no plain gcc; clang (conda backend) is the prebuilt C compiler.
         clang = "23";
       };
