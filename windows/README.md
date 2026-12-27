@@ -236,6 +236,18 @@ shortcut for, removed again on uninstall. Steam's own game shortcuts for
 uninstalled games are removed too. Nothing is removed while a library drive
 is missing. `-DryRun` shows what it would change.
 
+`games.tsv` lists non-Steam games (emulators, Archipelago): `mico windows`
+turns each line into a shortcut in `Start Menu\Programs\Games` and removes
+ones no longer listed. A line can start a second program too (the
+Archipelago client next to EmuHawk).
+`m games` lists them with anything missing (emulator, ROM, BIOS); `m games --edit`
+edits the list, then syncs. Emulators and tools in `game-tools.tsv` (BizHawk,
+Archipelago, apworlds) are downloaded when missing by `mico windows` and
+`m games --sync`. ROMs and BIOS files are never in the repo.
+Emulators live in `D:\Games\Emulation\Emulators\<name-version>`, games in
+`D:\Games\Emulation\ROMs\<system>`, BIOS files in `D:\Games\Emulation\BIOS\<system>` (BizHawk's
+firmware folder points there).
+
 ## Monitors
 
 komorebi pins its monitor numbers to the displays (`display_index_preferences`,

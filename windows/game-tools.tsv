@@ -1,0 +1,12 @@
+# Emulators and tools the games in games.tsv need, installed when missing
+# by `mico windows` and `m games --sync` (startup/game-tools.ps1).
+# path<TAB>download URL. Nothing is done when the path exists.
+#   .zip  extracted into path (a lone top folder is flattened)
+#   .exe  an installer, run silently into path (admin prompt)
+#   else  downloaded as the file path
+# Not downloadable (install by hand): Project64 1.6 (+ wermi's build), Ryujinx.
+# PCSX2 comes from winget (packages.txt). ROMs and BIOS: not here, see README.
+
+D:\Games\Emulation\Emulators\BizHawk-2.9.1	https://github.com/TASEmulators/BizHawk/releases/download/2.9.1/BizHawk-2.9.1-win-x64.zip
+C:\ProgramData\Archipelago	https://github.com/ArchipelagoMW/Archipelago/releases/download/0.6.7/Setup.Archipelago.0.6.7.exe
+C:\ProgramData\Archipelago\custom_worlds\apeescape.apworld	https://github.com/Thedragon005/Archipelago-Ape-Escape/releases/download/v0.9.10/apeescape.apworld

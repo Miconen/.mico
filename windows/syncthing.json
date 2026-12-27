@@ -1,20 +1,63 @@
 {
-  "//": "Applied by `mico windows` over Syncthing's REST API. Device names refer to config/syncthing/devices.json; this machine is 'desktop' and is added to every folder automatically. Folders not listed here are reported, never removed.",
+  "//": "Applied by `mico windows` over Syncthing's REST API. Device names refer to config/syncthing/devices.json; this machine is 'desktop' and is added to every folder automatically. Folders not listed here are reported, never removed. Optional 'ignore': the folder's .stignore lines (set over the API).",
   "folders": {
     "shared": {
       "label": "shared",
       "path": "D:\\Sync",
-      "devices": ["laptop", "phone"]
+      "devices": [
+        "laptop",
+        "phone"
+      ]
     },
     "9k12r-z4x5t": {
       "label": "DCIM",
       "path": "D:\\Pictures\\Phone\\DCIM",
-      "devices": ["phone"]
+      "devices": [
+        "phone"
+      ]
     },
     "v6prs-acvre": {
       "label": "Pictures",
       "path": "D:\\Pictures\\Phone\\Pictures",
-      "devices": ["phone"]
+      "devices": [
+        "phone"
+      ]
+    },
+    "games-roms": {
+      "label": "ROMs",
+      "path": "D:\\Games\\Emulation\\ROMs",
+      "devices": [
+        "laptop",
+        "phone"
+      ],
+      "ignore": [
+        "/Switch"
+      ]
+    },
+    "games-roms-switch": {
+      "label": "ROMs Switch",
+      "path": "D:\\Games\\Emulation\\ROMs\\Switch",
+      "devices": [
+        "laptop"
+      ]
+    },
+    "games-bios": {
+      "label": "BIOS",
+      "path": "D:\\Games\\Emulation\\BIOS",
+      "devices": [
+        "laptop",
+        "phone"
+      ],
+      "ignore": [
+        "/Switch"
+      ]
+    },
+    "games-bios-switch": {
+      "label": "BIOS Switch",
+      "path": "D:\\Games\\Emulation\\BIOS\\Switch",
+      "devices": [
+        "laptop"
+      ]
     }
   }
 }

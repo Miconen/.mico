@@ -110,6 +110,16 @@ while IFS= read -r fid; do
   else
     skip "folder $label"
   fi
+  # Ignore patterns (.stignore), when declared. A parent folder ignores a
+  # nested one ("/Switch") so the nested one can go to fewer devices.
+  want_ign="$(jq -c --arg f "$fid" '.folders[$f].ignore // empty' "$FOLDERS_JSON")"
+  if [[ -n $want_ign ]]; then
+    have_ign="$([[ -z $have ]] || api GET "/db/ignores?folder=$fid" | jq -c '.ignore // []')"
+    if [[ $have_ign != "$want_ign" ]]; then
+      ok "ignore patterns for $label"
+      send POST "/db/ignores?folder=$fid" "$(jq -c '{ignore: .}' <<<"$want_ign")"
+    fi
+  fi
 done < <(jq -r '.folders | keys[]' "$FOLDERS_JSON")
 
 # Report, never remove.

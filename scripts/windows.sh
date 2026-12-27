@@ -511,6 +511,10 @@ if ((DRY)); then
 else
   (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/steam-shortcuts.ps1")" </dev/null) | tr -d '\r'
 fi
+dry=(); ((DRY)) && dry=(-DryRun)
+(cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/game-tools.ps1")" -List "$(wslpath -w "$WIN/game-tools.tsv")" "${dry[@]}" </dev/null) | tr -d '\r'
+games_args=(-List "$(wslpath -w "$WIN/games.tsv")" "${dry[@]}")
+(cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/game-shortcuts.ps1")" "${games_args[@]}" </dev/null) | tr -d '\r'
 signin_cmd="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$LOCALAPPDATA_W\\mico\\bin\\mico-signin.ps1\""
 if [[ "$("$REG" query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' /v mico-signin 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ    //p')" == "$signin_cmd" ]]; then
   skip "mico-signin at sign-in"

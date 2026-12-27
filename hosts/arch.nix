@@ -49,7 +49,31 @@
             params.cleanoutDays = "30";
           };
         };
-      };
+      }
+      # Emulation (windows/syncthing.json): ROMs and BIOS from the desktop.
+      # The Switch subfolders are their own folders (kept off the phone), so
+      # the parents ignore them (.stignore below).
+      // lib.mapAttrs
+        (id: rel: {
+          inherit id;
+          path = "${config.home.homeDirectory}/Games/Emulation/${rel}";
+          devices = [ "desktop" ] ++ lib.optional (!lib.hasSuffix "Switch" rel) "phone";
+          type = "sendreceive";
+          # A copy, not a backup, without this: a delete on the desktop would
+          # delete here too. Deleted/replaced files are kept in .stversions.
+          versioning = {
+            type = "trashcan";
+            params.cleanoutDays = "90";
+          };
+        })
+        {
+          games-roms = "ROMs";
+          games-roms-switch = "ROMs/Switch";
+          games-bios = "BIOS";
+          games-bios-switch = "BIOS/Switch";
+        };
     };
   };
+  home.file."Games/Emulation/ROMs/.stignore".text = "/Switch\n";
+  home.file."Games/Emulation/BIOS/.stignore".text = "/Switch\n";
 }

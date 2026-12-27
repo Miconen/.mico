@@ -1,0 +1,11 @@
+# Games and emulators for the launcher: each line becomes a shortcut in
+# Start Menu\Programs\Games (Flow and Windows search find it).
+# Synced by `mico windows` (startup/game-shortcuts.ps1): edit a line, rerun.
+# name<TAB>program<TAB>arguments<TAB>also (another program started with it)<TAB>needs
+# needs: a folder that must hold something (BIOS), only checked by `m games`.
+# Shortcuts whose program is missing (drive unplugged) are kept, not added.
+# Programs come from game-tools.tsv (installed when missing).
+
+Ape Escape	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	"D:\Games\Emulation\ROMs\PS1\Ape Escape (USA).chd"		D:\Games\Emulation\BIOS\PS1
+# No patch file: the client reads the game's memory, through the connector script.
+Ape Escape (Archipelago)	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	"--lua=C:\ProgramData\Archipelago\data\lua\connector_bizhawk_generic.lua" "D:\Games\Emulation\ROMs\PS1\Ape Escape (USA).chd"	C:\ProgramData\Archipelago\ArchipelagoBizHawkClient.exe	D:\Games\Emulation\BIOS\PS1

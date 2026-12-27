@@ -68,3 +68,4 @@ MOTU.MSeries
 ~Microsoft.OneDrive
 ~Microsoft.WSL
 ~Microsoft.365Copilot
+PCSX2Team.PCSX2
