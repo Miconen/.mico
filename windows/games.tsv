@@ -1,14 +1,20 @@
-# Games and emulators for the launcher: each line becomes a shortcut in
-# Start Menu\Programs\Games (Flow and Windows search find it).
+# Launcher entries besides Steam and ROMs (those come from game-systems.tsv
+# on their own): each line becomes a shortcut in Start Menu\Programs\Games
+# (Flow and Windows search find it). Use for setups like Archipelago.
 # Synced by `mico windows` (startup/game-shortcuts.ps1): edit a line, rerun.
-# name<TAB>program<TAB>arguments<TAB>also (another program started with it)<TAB>needs
+# name<TAB>program<TAB>arguments<TAB>also (another program started with it, arguments after its .exe)<TAB>needs
 # needs: a folder that must hold something (BIOS), only checked by `m games`.
 # Shortcuts whose program is missing (drive unplugged) are kept, not added.
 # Programs come from game-tools.tsv (installed when missing).
 
-Ape Escape	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	"D:\Games\Emulation\ROMs\PS1\Ape Escape (USA).chd"		D:\Games\Emulation\BIOS\PS1
 # No patch file: the client reads the game's memory, through the connector script.
-Ape Escape (Archipelago)	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	"--lua=C:\ProgramData\Archipelago\data\lua\connector_bizhawk_generic.lua" "D:\Games\Emulation\ROMs\PS1\Ape Escape (USA).chd"	C:\ProgramData\Archipelago\ArchipelagoBizHawkClient.exe	D:\Games\Emulation\BIOS\PS1
+Ape Escape (Archipelago)	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	"--lua=C:\ProgramData\Archipelago\data\lua\connector_bizhawk_generic.lua" "D:\Games\Emulation\ROMs\PS1\Ape Escape\Ape Escape (USA).cue"	C:\ProgramData\Archipelago\ArchipelagoBizHawkClient.exe	D:\Games\Emulation\BIOS\PS1
+# PCSX2 needs PINE on (Settings > Advanced) for the client to connect.
+Sly 2 (Archipelago)	C:\Program Files\PCSX2\pcsx2-qt.exe	"D:\Games\Emulation\ROMs\PS2\Sly 2 - Band of Thieves\Sly 2 - Band of Thieves (USA).iso"	C:\ProgramData\Archipelago\ArchipelagoLauncher.exe "Sly 2 Client"	D:\Games\Emulation\BIOS\PS2
+
+# PC port of OoT (Archipelago build: the client is built in, server set in
+# its menu). Portable: saves and settings live in its folder.
+The Legend of Zelda - Ocarina of Time · Ship of Harkinian	D:\Games\Ports\Ship of Harkinian (Archipelago)\soh.exe
 
 # Emulators on their own (pick a game inside).
 BizHawk	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe

@@ -1,0 +1,12 @@
+# Emulated systems: every ROM in a system's folder becomes a launcher entry
+# (startup/game-shortcuts.ps1), one folder per game holding its ROM. The
+# system's logo is the icon: downloaded once, then cropped ("x,y,w,h" as
+# fractions of the image) and tinted (a colour, for logos too dark for the
+# dark theme). No logo: a grey badge with the label.
+# BizHawk 2.9.1 (needed by Archipelago) reads no .chd: convert with
+#   chdman extractcd -i game.chd -o game.cue -ob game.bin (nixpkgs#mame-tools)
+# folder<TAB>label<TAB>emulator<TAB>extensions<TAB>BIOS folder<TAB>logo URL<TAB>crop<TAB>tint
+D:\Games\Emulation\ROMs\PS1	PS1	D:\Games\Emulation\Emulators\BizHawk-2.9.1\EmuHawk.exe	cue,m3u	D:\Games\Emulation\BIOS\PS1	https://commons.wikimedia.org/wiki/Special:FilePath/Playstation_logo_colour.svg?width=512		
+D:\Games\Emulation\ROMs\PS2	PS2	C:\Program Files\PCSX2\pcsx2-qt.exe	iso,chd,cso	D:\Games\Emulation\BIOS\PS2	https://commons.wikimedia.org/wiki/Special:FilePath/Playstation_logo_colour.svg?width=512		#89b4fa
+D:\Games\Emulation\ROMs\N64	N64	D:\Games\Emulation\Emulators\Project64 1.6\Project64 1.6\Project64.exe	z64,n64,v64		https://en.wikipedia.org/wiki/Special:FilePath/Nintendo_64_Logo.svg?width=512	0.13,0.21,0.72,0.79	
+D:\Games\Emulation\ROMs\Switch	Switch	D:\Games\Emulation\Emulators\Ryujinx\Ryujinx.exe	nsp,xci		https://commons.wikimedia.org/wiki/Special:FilePath/Nintendo_Switch_logo.svg?width=512	0.22,0.08,0.56,0.53	

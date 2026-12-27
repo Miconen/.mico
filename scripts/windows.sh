@@ -513,6 +513,19 @@ else
 fi
 dry=(); ((DRY)) && dry=(-DryRun)
 (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/game-tools.ps1")" -List "$(wslpath -w "$WIN/game-tools.tsv")" "${dry[@]}" </dev/null) | tr -d '\r'
+# BizHawk settings and PS1 binds (windows/bizhawk/config.jq). It rewrites
+# config.ini on exit, so only while it's closed.
+bh_cfg=/mnt/d/Games/Emulation/Emulators/BizHawk-2.9.1/config.ini
+if [[ ! -f $bh_cfg ]]; then
+  skip "BizHawk: no config.ini yet - start it once, then re-run"
+elif [[ "$(jq -S . "$bh_cfg")" == "$(jq -S -f "$WIN/bizhawk/config.jq" "$bh_cfg")" ]]; then
+  skip "BizHawk settings up to date"
+elif (cd /mnt/c && "$TASKLIST" /fi "imagename eq EmuHawk.exe" /nh 2>/dev/null) | grep -qi EmuHawk.exe; then
+  warn "BizHawk is running - close it and re-run for its settings"
+else
+  ok "BizHawk settings and PS1 binds"
+  ((DRY)) || { jq -f "$WIN/bizhawk/config.jq" "$bh_cfg" >"$bh_cfg.new" && mv "$bh_cfg.new" "$bh_cfg"; }
+fi
 games_args=(-List "$(wslpath -w "$WIN/games.tsv")" "${dry[@]}")
 (cd /mnt/c && "$PS" -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$WIN/startup/game-shortcuts.ps1")" "${games_args[@]}" </dev/null) | tr -d '\r'
 signin_cmd="powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"$LOCALAPPDATA_W\\mico\\bin\\mico-signin.ps1\""
@@ -971,16 +984,16 @@ else
     ok "settings: $changes"
   fi
 
-  # Built-in plugins' own settings (windows/flow/plugins/<plugin dir>.json).
+  # Built-in plugins' own settings: windows/flow/plugins/<plugin dir>.jq is a
+  # jq filter applied to that plugin's Settings.json.
   plugin_stale=()
-  for f in "$WIN/flow/plugins"/*.json; do
-    dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .json)/Settings.json"
+  for f in "$WIN/flow/plugins"/*.jq; do
+    dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .jq)/Settings.json"
     [[ -f $dst ]] || continue
-    changes="$(json_changes "$dst" "$f")"
-    [[ -z $changes ]] && continue
+    [[ "$(jq -S . "$dst")" == "$(jq -S -f "$f" "$dst")" ]] && continue
     plugin_stale+=("$f")
     restart=1
-    ok "$(basename "$f" .json): $changes"
+    ok "$(basename "$f" .jq) settings"
   done
 
   if ((restart == 0)); then
@@ -998,8 +1011,8 @@ else
     fi
     if ((!DRY)); then
       for f in "${plugin_stale[@]}"; do
-        dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .json)/Settings.json"
-        json_merged "$dst" "$f" >"$dst.new" && mv "$dst.new" "$dst"
+        dst="$FLOW_DATA/Settings/Plugins/$(basename "$f" .jq)/Settings.json"
+        jq -f "$f" "$dst" >"$dst.new" && mv "$dst.new" "$dst"
       done
     fi
     if ((was_running)); then

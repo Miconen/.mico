@@ -247,6 +247,12 @@ Archipelago, apworlds) are downloaded when missing by `mico windows` and
 Emulators live in `D:\Games\Emulation\Emulators\<name-version>`, games in
 `D:\Games\Emulation\ROMs\<system>`, BIOS files in `D:\Games\Emulation\BIOS\<system>` (BizHawk's
 firmware folder points there).
+ROMs need no line: every game folder in `ROMs\<system>\<game>\` (from
+`game-systems.tsv`: emulator, extensions, BIOS) becomes "<game> · <system>",
+so searching `ps1` lists the PS1 games (`m games ps1` in a terminal), with
+the console's logo as icon (URL, crop and tint in `game-systems.tsv`).
+Ship of Harkinian (Archipelago build) lives in `D:\Games\Ports`. BizHawk's
+settings and PS1 binds are `bizhawk/config.jq`, applied while it's closed.
 
 ## Monitors
 

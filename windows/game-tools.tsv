@@ -10,3 +10,7 @@
 D:\Games\Emulation\Emulators\BizHawk-2.9.1	https://github.com/TASEmulators/BizHawk/releases/download/2.9.1/BizHawk-2.9.1-win-x64.zip
 C:\ProgramData\Archipelago	https://github.com/ArchipelagoMW/Archipelago/releases/download/0.6.7/Setup.Archipelago.0.6.7.exe
 C:\ProgramData\Archipelago\custom_worlds\apeescape.apworld	https://github.com/Thedragon005/Archipelago-Ape-Escape/releases/download/v0.9.10/apeescape.apworld
+# Ship of Harkinian, Archipelago build (client built in) and its apworld.
+# oot.o2r is made from the OoT ROM (ROMs\N64) on first start.
+D:\Games\Ports\Ship of Harkinian (Archipelago)	https://github.com/HarbourMasters/Archipelago-SoH/releases/download/Soh_1.4.2/SoH_Archipelago_1-4-2_Windows.zip
+C:\ProgramData\Archipelago\custom_worlds\oot_soh.apworld	https://github.com/HarbourMasters/Archipelago-SoH/releases/download/Soh_1.4.2/oot_soh.apworld
